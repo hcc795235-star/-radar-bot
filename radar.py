@@ -1,7 +1,7 @@
 import requests
 
-# ⚠️ 注意：这里填你刚才拿到的“新机器人”的 Token
-TOKEN = "8960453574:AAFTFyAqCidx5tO5tjIQ5Gdjzz14hi0_tkQ”
+# ⚠️ 注意：这里填你刚才拿到的“新机器人”的 Token，确保在一行内！
+TOKEN = "8960453574:AAFTFyAqCidx5tO5tjIQ5Gdjzz14hi0_tkQ" 
 CHAT_ID = "6293141270"  # 你的 ID 没变
 
 def send_tg(msg):

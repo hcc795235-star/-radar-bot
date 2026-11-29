@@ -27,8 +27,7 @@ jobs:
             vm_size_t g = 0;
             return a && n && vm_read_overwrite(mach_task_self(), (vm_address_t)a, n, (vm_address_t)b, &g) == KERN_SUCCESS && g == n;
           }
-          template <class T> static T RD(uint64_t a) { T v{}; return MR(a, &v, sizeof(T)) ? v : T{}; }
-          typedef void Il2D, Il2I, Il2C, Il2O, Il2T, Il2A, FLD, MTD;
+          typedef void Il2D, Il2I, Il2C, Il2O, Il2T, Il2A;
 
           static Il2D*  (*il2cpp_domain_get)(void);
           static Il2A** (*il2cpp_domain_get_assemblies)(Il2D*, size_t*);
@@ -41,10 +40,6 @@ jobs:
           static size_t (*il2cpp_field_get_offset)(void*);
           static Il2T*  (*il2cpp_field_get_type)(void*);
           static const char* (*il2cpp_type_get_name)(const Il2T*);
-          static const MTD* (*il2cpp_class_get_method_from_name)(Il2C*, const char*, int);
-          static Il2O*  (*il2cpp_runtime_invoke)(const MTD*, void*, void**, void**);
-          static Il2T*  (*il2cpp_class_get_type)(Il2C*);
-          static Il2O*  (*il2cpp_type_get_object)(const Il2T*);
           static size_t (*il2cpp_image_get_class_count)(const Il2I*);
           static Il2C*  (*il2cpp_image_get_class)(const Il2I*, size_t);
 
@@ -55,16 +50,14 @@ jobs:
             B(class_from_name); B(class_get_name); B(class_get_namespace);
             B(class_get_fields); B(field_get_name); B(field_get_offset);
             B(field_get_type); B(type_get_name);
-            B(class_get_method_from_name); B(runtime_invoke);
-            B(class_get_type); B(type_get_object);
             B(image_get_class_count); B(image_get_class);
           #undef B
             return il2cpp_domain_get && il2cpp_class_from_name && il2cpp_class_get_fields;
           }
 
-          static const char *KW[] = {"playercontrol","player","role","goose","duck",
-                                     "impostor","identity","team","color","network"};
-          static const int NKW = 10;
+          static const char *KW[] = {"playercontrol","goose","duck","player","role",
+                                     "actor","pawn","unit","impostor","identity","team"};
+          static const int NKW = 11;
 
           static int rank(const char *cn) {
             char low[160]; int t = 0;
@@ -74,21 +67,32 @@ jobs:
             return 0;
           }
 
+          static bool noise(const char *nm) {
+            const char *bad[] = {"Connection","PlayerLoop","Canvas","Batch","Cleanup",
+                                 "Frame","Emit","Poll","Offscreen","Screenshot",
+                                 "Mesh","Shader","Material","Texture","Audio","Animator"};
+            for (int i = 0; i < 15; i++) if (strcasestr(nm, bad[i])) return true;
+            return false;
+          }
+
+          static int fcount(Il2C *k) {
+            void *it = NULL; int c = 0;
+            while (il2cpp_class_get_fields(k, &it)) { c++; if (c > 60) break; }
+            return c;
+          }
+
           static NSString *DUMPF(Il2C *k, int maxf) {
             NSMutableString *s = [NSMutableString string];
-            void *iter = NULL;
-            void *f;
-            int n = 0;
+            void *iter = NULL; void *f; int n = 0;
             while ((f = il2cpp_class_get_fields(k, &iter)) && n < maxf) {
               const char *nm = il2cpp_field_get_name(f);
               size_t off = il2cpp_field_get_offset(f);
               const char *tn = "?";
               Il2T *ft = il2cpp_field_get_type(f);
               if (ft && il2cpp_type_get_name) tn = il2cpp_type_get_name(ft);
-              [s appendFormat:@"%.22s %s @%zx\n", nm ? nm : "?", tn ? tn : "?", off];
+              [s appendFormat:@"%.20s %s @%zx\n", nm ? nm : "?", tn ? tn : "?", off];
               n++;
             }
-            if (n == 0) [s appendString:@"(no fields)\n"];
             return s;
           }
 
@@ -100,7 +104,7 @@ jobs:
             Il2A **as = il2cpp_domain_get_assemblies(d, &n);
             if (!as) return @"asm NULL";
 
-            Il2C *cand[32]; int cr[32]; int cn = 0; int total = 0;
+            Il2C *cand[24]; int cr[24]; int cf[24]; int cn = 0; int total = 0;
 
             for (size_t i = 0; i < n; i++) {
               Il2I *im = il2cpp_assembly_get_image(as[i]);
@@ -113,32 +117,39 @@ jobs:
                 if (!nm) continue;
                 const char *ns = il2cpp_class_get_namespace(k);
                 if (ns && (strncmp(ns, "System", 6) == 0 || strncmp(ns, "Microsoft", 9) == 0 ||
-                           strncmp(ns, "Mono", 4) == 0 || strncmp(ns, "UnityEngine", 11) == 0 ||
-                           strncmp(ns, "Unity", 5) == 0 || strncmp(ns, "TMPro", 5) == 0 ||
-                           strncmp(ns, "Newtonsoft", 10) == 0 || strncmp(ns, "DG", 2) == 0)) continue;
+                           strncmp(ns, "Mono", 4) == 0 || strncmp(ns, "Unity", 5) == 0 ||
+                           strncmp(ns, "TMPro", 5) == 0 || strncmp(ns, "Newtonsoft", 10) == 0)) continue;
                 int r = rank(nm);
                 if (!r) continue;
+                if (noise(nm)) continue;
+                int fc = fcount(k);
+                if (fc < 3) continue;
                 total++;
-                if (cn < 32) { cand[cn] = k; cr[cn] = r; cn++; }
+                if (cn < 24) { cand[cn] = k; cr[cn] = r; cf[cn] = fc; cn++; }
               }
             }
             for (int i = 0; i < cn; i++)
-              for (int j = i + 1; j < cn; j++)
-                if (cr[j] < cr[i]) {
+              for (int j = i + 1; j < cn; j++) {
+                bool sw = false;
+                if (cr[j] < cr[i]) sw = true;
+                else if (cr[j] == cr[i] && cf[j] > cf[i]) sw = true;
+                if (sw) {
                   Il2C *tk = cand[i]; cand[i] = cand[j]; cand[j] = tk;
-                  int tr = cr[i]; cr[i] = cr[j]; cr[j] = tr;
+                  int t1 = cr[i]; cr[i] = cr[j]; cr[j] = t1;
+                  int t2 = cf[i]; cf[i] = cf[j]; cf[j] = t2;
                 }
+              }
 
-            [s appendFormat:@"asm=%zu cand=%d total=%d\n\n", n, cn, total];
-            int show = cn > 8 ? 8 : cn;
+            [s appendFormat:@"asm=%zu hit=%d\n\n", n, total];
+            int show = cn > 4 ? 4 : cn;
             for (int i = 0; i < show; i++) {
               const char *nm = il2cpp_class_get_name(cand[i]);
               const char *ns = il2cpp_class_get_namespace(cand[i]);
-              [s appendFormat:@"=== %s.%s ===\n", (ns && ns[0]) ? ns : "-", nm];
-              [s appendString:DUMPF(cand[i], 26)];
+              [s appendFormat:@"=== %s.%s  f=%d ===\n", (ns && ns[0]) ? ns : "-", nm, cf[i]];
+              [s appendString:DUMPF(cand[i], 14)];
               [s appendString:@"\n"];
             }
-            if (total > 32) [s appendFormat:@"(total=%d, 只显示前 8)\n", total];
+            if (total == 0) [s appendString:@"没有命中，需要换字段特征扫描\n"];
             return s;
           }
 
@@ -149,23 +160,25 @@ jobs:
                          ?: UIApplication.sharedApplication.windows.firstObject;
               if (!w) return;
               NSMutableString *out = [NSMutableString string];
-              if (!BIND()) {
-                [out appendString:@"BIND FAILED (不是 Unity)"];
-              } else {
-                [out appendString:SCAN()];
-              }
+              if (!BIND()) [out appendString:@"BIND FAILED"];
+              else [out appendString:SCAN()];
+
               NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
               [out writeToFile:[doc stringByAppendingPathComponent:@"goose_scan.txt"]
                     atomically:YES encoding:NSUTF8StringEncoding error:nil];
 
-              UITextView *tv = [[UITextView alloc] initWithFrame:w.bounds];
+              CGFloat W = w.bounds.size.width;
+              UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(10, 50, W - 20, 430)];
               tv.text = out;
               UIFont *f = [UIFont fontWithName:@"Menlo" size:9];
               tv.font = f ?: [UIFont systemFontOfSize:9];
-              tv.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.88];
+              tv.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.82];
               tv.textColor = UIColor.greenColor;
               tv.editable = NO;
+              tv.userInteractionEnabled = YES;
+              tv.showsVerticalScrollIndicator = YES;
               [w addSubview:tv];
+              [tv performSelector:@selector(removeFromSuperview) withObject:nil afterDelay:25.0];
             });
           }
           ESP_MM_EOF

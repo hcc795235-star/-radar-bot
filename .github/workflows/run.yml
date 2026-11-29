@@ -20,7 +20,6 @@ jobs:
           #include <mach/mach.h>
           #include <dlfcn.h>
           #include <string.h>
-          #include <ctype.h>
           #import <UIKit/UIKit.h>
 
           static bool MR(uint64_t a, void *b, size_t n) {
@@ -57,7 +56,7 @@ jobs:
 
           static int fcount(Il2C *k) {
             void *it = NULL; int c = 0;
-            while (il2cpp_class_get_fields(k, &it)) { c++; if (c > 80) break; }
+            while (il2cpp_class_get_fields(k, &it)) { c++; if (c > 120) break; }
             return c;
           }
 
@@ -81,10 +80,19 @@ jobs:
               const char *tn = "?";
               Il2T *ft = il2cpp_field_get_type(f);
               if (ft && il2cpp_type_get_name) tn = il2cpp_type_get_name(ft);
-              [s appendFormat:@"%.18s %s @%zx\n", nm ? nm : "?", tn ? tn : "?", off];
+              [s appendFormat:@"%.16s %s @%zx\n", nm ? nm : "?", tn ? tn : "?", off];
               n++;
             }
             return s;
+          }
+
+          static void sortDown(Il2C **c, int *f, int n) {
+            for (int i = 0; i < n; i++)
+              for (int j = i + 1; j < n; j++)
+                if (f[j] > f[i]) {
+                  Il2C *t = c[i]; c[i] = c[j]; c[j] = t;
+                  int x = f[i]; f[i] = f[j]; f[j] = x;
+                }
           }
 
           static NSString *SCAN(void) {
@@ -95,8 +103,8 @@ jobs:
             Il2A **as = il2cpp_domain_get_assemblies(d, &n);
             if (!as) return @"asm NULL";
 
-            Il2C *cand[20]; int cf[20]; int cn = 0;
-            int withVec = 0;
+            Il2C *zc[80]; int zf[80]; int zn = 0; int ztot = 0;
+            Il2C *rc[10]; int rf[10]; int rn = 0;
 
             for (size_t i = 0; i < n; i++) {
               Il2I *im = il2cpp_assembly_get_image(as[i]);
@@ -105,41 +113,37 @@ jobs:
               for (size_t j = 0; j < c; j++) {
                 Il2C *k = il2cpp_image_get_class(im, j);
                 if (!k) continue;
-                const char *nm = il2cpp_class_get_name(k);
-                if (!nm) continue;
                 const char *ns = il2cpp_class_get_namespace(k);
-                if (ns && (strncmp(ns, "System", 6) == 0 || strncmp(ns, "Microsoft", 9) == 0 ||
-                           strncmp(ns, "Mono", 4) == 0 || strncmp(ns, "UnityEngine", 11) == 0 ||
-                           strncmp(ns, "Unity", 5) == 0 || strncmp(ns, "TMPro", 5) == 0 ||
-                           strncmp(ns, "Newtonsoft", 10) == 0 || strncmp(ns, "DG", 2) == 0)) continue;
-                if (strncasecmp(nm, "unitytls", 8) == 0) continue;
-                if (strncasecmp(nm, "<", 1) == 0) continue;
+                if (!ns || strncmp(ns, "Zf", 2) != 0) continue;
                 int fc = fcount(k);
-                if (fc < 4) continue;
-                if (!hasType(k, "Vector3")) continue;
-                withVec++;
-                if (!hasType(k, "String")) continue;
-                if (cn < 20) { cand[cn] = k; cf[cn] = fc; cn++; }
+                ztot++;
+                if (zn < 80) { zc[zn] = k; zf[zn] = fc; zn++; }
+                if (strncmp(ns, "Zf.Asset.Role", 13) == 0 && rn < 10) {
+                  rc[rn] = k; rf[rn] = fc; rn++;
+                }
               }
             }
+            sortDown(zc, zf, zn);
+            sortDown(rc, rf, rn);
 
-            for (int i = 0; i < cn; i++)
-              for (int j = i + 1; j < cn; j++)
-                if (cf[j] > cf[i]) {
-                  Il2C *t = cand[i]; cand[i] = cand[j]; cand[j] = t;
-                  int x = cf[i]; cf[i] = cf[j]; cf[j] = x;
-                }
-
-            [s appendFormat:@"asm=%zu vec3=%d cand=%d\n\n", n, withVec, cn];
-            int show = cn > 4 ? 4 : cn;
+            [s appendFormat:@"Zf classes=%d (显示前80中字段最多)\n\n", ztot];
+            int show = zn > 26 ? 26 : zn;
             for (int i = 0; i < show; i++) {
-              const char *nm = il2cpp_class_get_name(cand[i]);
-              const char *ns = il2cpp_class_get_namespace(cand[i]);
-              [s appendFormat:@"=== %s.%s f=%d ===\n", (ns && ns[0]) ? ns : "-", nm, cf[i]];
-              [s appendString:DUMPF(cand[i], 10)];
+              const char *nm = il2cpp_class_get_name(zc[i]);
+              const char *ns = il2cpp_class_get_namespace(zc[i]);
+              const char *v3 = hasType(zc[i], "Vector3") ? "V" : " ";
+              const char *st = hasType(zc[i], "String") ? "S" : " ";
+              [s appendFormat:@"%s%s %s.%s f=%d\n", v3, st,
+                 (ns && ns[0]) ? ns : "-", nm, zf[i]];
+            }
+            [s appendString:@"\n(Zf.Asset.Role 详情)\n"];
+            int rs = rn > 3 ? 3 : rn;
+            for (int i = 0; i < rs; i++) {
+              [s appendFormat:@"=== %s f=%d ===\n",
+                 il2cpp_class_get_name(rc[i]), rf[i]];
+              [s appendString:DUMPF(rc[i], 12)];
               [s appendString:@"\n"];
             }
-            if (cn == 0) [s appendString:@"无命中\n"];
             return s;
           }
 
@@ -154,11 +158,11 @@ jobs:
               else [out appendString:SCAN()];
 
               NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-              [out writeToFile:[doc stringByAppendingPathComponent:@"goose_scan.txt"]
+              [out writeToFile:[doc stringByAppendingPathComponent:@"zf_scan.txt"]
                     atomically:YES encoding:NSUTF8StringEncoding error:nil];
 
               CGFloat W = w.bounds.size.width;
-              UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(8, 44, W - 16, 320)];
+              UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(8, 44, W - 16, 330)];
               tv.text = out;
               UIFont *f = [UIFont fontWithName:@"Menlo" size:8];
               tv.font = f ?: [UIFont systemFontOfSize:8];
@@ -167,7 +171,7 @@ jobs:
               tv.editable = NO;
               tv.userInteractionEnabled = YES;
               [w addSubview:tv];
-              [tv performSelector:@selector(removeFromSuperview) withObject:nil afterDelay:18.0];
+              [tv performSelector:@selector(removeFromSuperview) withObject:nil afterDelay:20.0];
             });
           }
           ESP_MM_EOF

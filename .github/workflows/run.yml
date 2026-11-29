@@ -100,9 +100,7 @@ jobs:
             Il2A **as = il2cpp_domain_get_assemblies(d, &n);
             if (!as) return @"asm NULL";
 
-            Il2C *best[6] = {0};
-            char bestn[6][80];
-            int bn = 0;
+            Il2C *cand[32]; int cr[32]; int cn = 0; int total = 0;
 
             for (size_t i = 0; i < n; i++) {
               Il2I *im = il2cpp_assembly_get_image(as[i]);
@@ -111,23 +109,36 @@ jobs:
               for (size_t j = 0; j < c; j++) {
                 Il2C *k = il2cpp_image_get_class(im, j);
                 if (!k) continue;
-                const char *cn = il2cpp_class_get_name(k);
-                if (!cn) continue;
-                int r = rank(cn);
-                if (r == 0) continue;
-                if (bn < 6) {
-                  best[bn] = k;
-                  snprintf(bestn[bn], sizeof(bestn[bn]), "%s", cn);
-                  bn++;
-                }
+                const char *nm = il2cpp_class_get_name(k);
+                if (!nm) continue;
+                const char *ns = il2cpp_class_get_namespace(k);
+                if (ns && (strncmp(ns, "System", 6) == 0 || strncmp(ns, "Microsoft", 9) == 0 ||
+                           strncmp(ns, "Mono", 4) == 0 || strncmp(ns, "UnityEngine", 11) == 0 ||
+                           strncmp(ns, "Unity", 5) == 0 || strncmp(ns, "TMPro", 5) == 0 ||
+                           strncmp(ns, "Newtonsoft", 10) == 0 || strncmp(ns, "DG", 2) == 0)) continue;
+                int r = rank(nm);
+                if (!r) continue;
+                total++;
+                if (cn < 32) { cand[cn] = k; cr[cn] = r; cn++; }
               }
             }
-            [s appendFormat:@"asm=%zu cand=%d\n\n", n, bn];
-            for (int i = 0; i < bn; i++) {
-              [s appendFormat:@"=== %s ===\n", bestn[i]];
-              [s appendString:DUMPF(best[i], 22)];
+            for (int i = 0; i < cn; i++)
+              for (int j = i + 1; j < cn; j++)
+                if (cr[j] < cr[i]) {
+                  Il2C *tk = cand[i]; cand[i] = cand[j]; cand[j] = tk;
+                  int tr = cr[i]; cr[i] = cr[j]; cr[j] = tr;
+                }
+
+            [s appendFormat:@"asm=%zu cand=%d total=%d\n\n", n, cn, total];
+            int show = cn > 8 ? 8 : cn;
+            for (int i = 0; i < show; i++) {
+              const char *nm = il2cpp_class_get_name(cand[i]);
+              const char *ns = il2cpp_class_get_namespace(cand[i]);
+              [s appendFormat:@"=== %s.%s ===\n", (ns && ns[0]) ? ns : "-", nm];
+              [s appendString:DUMPF(cand[i], 26)];
               [s appendString:@"\n"];
             }
+            if (total > 32) [s appendFormat:@"(total=%d, 只显示前 8)\n", total];
             return s;
           }
 

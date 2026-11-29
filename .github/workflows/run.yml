@@ -164,11 +164,7 @@ jobs:
               else [out appendString:SCAN()];
 
               NSMutableString *show = [NSMutableString string];
-              [show appendFormat:@"%@\n", okPub ? @"/var/mobile/Documents/zf_scan.txt"
-                                                 : @"(公共目录不可写)先看沙盒"];
-              [show appendString:@"----------\n"];
-              NSString *brief = out.length > 150 ? [out substringToIndex:150] : out;
-              [show appendString:brief];
+              [show appendString:out];
 
               CGFloat W = w.bounds.size.width;
               CGFloat H = w.bounds.size.height;

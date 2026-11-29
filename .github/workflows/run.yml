@@ -180,7 +180,7 @@ jobs:
               tv.editable = NO;
               tv.userInteractionEnabled = YES;
               [w addSubview:tv];
-              [tv performSelector:@selector(removeFromSuperview) withObject:nil afterDelay:12.0];
+              [tv performSelector:@selector(removeFromSuperview) withObject:nil afterDelay:300.0];
             });
           }
           ESP_MM_EOF

@@ -227,7 +227,8 @@ jobs:
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           xcrun -sdk iphoneos clang -arch arm64 -dynamiclib -isysroot "$SDK" \
             -miphoneos-version-min=15.0 -fobjc-arc -std=c++17 -O2 \
-            -framework UIKit -framework Foundation -framework QuartzCore \
+            -framework UIKit -framework Foundation -framework QuartzCore -framework CoreGraphics \
+            -lc++ \
             -install_name @executable_path/Frameworks/ESP.dylib \
             -o ESP.dylib ESP.mm
           codesign -s - --force ESP.dylib

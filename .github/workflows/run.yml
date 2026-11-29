@@ -27,6 +27,9 @@ jobs:
             return a && n && vm_read_overwrite(mach_task_self(), (vm_address_t)a, n, (vm_address_t)b, &g) == KERN_SUCCESS && g == n;
           }
           template <class T> static T RD(uint64_t a) { T v{}; return MR(a, &v, sizeof(T)) ? v : T{}; }
+          struct V3 { float x, y, z; };
+          struct V2 { float x, y; };
+          struct M4 { float m[16]; };
           typedef void Il2D, Il2I, Il2C, Il2O, Il2T, Il2A, MTD;
 
           static Il2D*  (*p_domain_get)(void);
@@ -65,20 +68,17 @@ jobs:
           static inline uint64_t ALEN(uint64_t a) { return RD<size_t>(a + 0x18); }
           static inline uint64_t AAT(uint64_t a, size_t i) { return RD<uint64_t>(a + 0x20 + i * 8); }
 
-          static int gSig = 0;
           static const MTD *gFO = NULL;
-
+          static int gSig = 0;
           static uint64_t FO(Il2C *k, size_t *cnt) {
             if (!gFO) {
               Il2C *o = CN("UnityEngine", "Object"); if (!o) return 0;
               gFO = p_meth(o, "FindObjectsOfType", 1);
               if (gFO) gSig = 1;
               if (!gFO) { gFO = p_meth(o, "FindObjectsByType", 2); if (gFO) gSig = 2; }
-              if (!gFO) { gFO = p_meth(o, "FindObjectsOfType", 2); if (gFO) gSig = 3; }
             }
             if (!gFO || !k) return 0;
-            Il2O *ty = p_type_obj(p_cls_type(k));
-            if (!ty) return 0;
+            Il2O *ty = p_type_obj(p_cls_type(k)); if (!ty) return 0;
             int zero = 0;
             void *a1[1] = { ty };
             void *a2[2] = { ty, &zero };
@@ -104,88 +104,162 @@ jobs:
             return (uint64_t)p_invoke(mi, (void*)o, a, NULL);
           }
 
-          static NSString *SCAN(void) {
-            NSMutableString *s = [NSMutableString string];
+          static M4 CM(uint64_t cam, const char *sel) {
+            const MTD *mi = p_meth(CN("UnityEngine", "Camera"), sel, 0);
+            if (!mi) return (M4){0};
+            void *a[0] = {};
+            Il2O *b = p_invoke(mi, (void*)cam, a, NULL);
+            M4 r = {0}; if (b) MR((uint64_t)b + 0x10, &r, sizeof(M4));
+            return r;
+          }
+          static M4 MM(M4 a, M4 b) {
+            M4 r = {0};
+            for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) for (int k = 0; k < 4; k++)
+              r.m[i*4+j] += a.m[k*4+j] * b.m[i*4+k];
+            return r;
+          }
+          static BOOL W2S(V3 w, V2 *o, M4 m, CGSize s) {
+            float cx = m.m[0]*w.x + m.m[4]*w.y + m.m[8]*w.z  + m.m[12];
+            float cy = m.m[1]*w.x + m.m[5]*w.y + m.m[9]*w.z  + m.m[13];
+            float cw = m.m[3]*w.x + m.m[7]*w.y + m.m[11]*w.z + m.m[15];
+            if (cw < 0.001f && cw > -0.001f) return NO;
+            o->x = (cx/cw * 0.5f + 0.5f) * s.width;
+            o->y = (1.0f - (cy/cw * 0.5f + 0.5f)) * s.height;
+            return YES;
+          }
 
-            size_t nt = 0;
-            uint64_t ta = FO(CN("UnityEngine", "Transform"), &nt);
-            [s appendFormat:@"sig=%d Transform=%zu\n", gSig, nt];
+          @interface OV : UIView
+          @property (nonatomic, strong) NSArray<NSValue*> *bx;
+          @end
+          @implementation OV
+          - (instancetype)initWithFrame:(CGRect)f {
+            if ((self = [super initWithFrame:f])) {
+              self.backgroundColor = UIColor.clearColor; self.opaque = NO;
+              self.userInteractionEnabled = NO;
+              self.layer.contentsScale = UIScreen.mainScreen.scale;
+            }
+            return self;
+          }
+          - (void)drawRect:(CGRect)r {
+            CGContextRef c = UIGraphicsGetCurrentContext();
+            CGContextSetLineWidth(c, 2.0);
+            CGContextSetStrokeColorWithColor(c, UIColor.greenColor.CGColor);
+            for (NSValue *v in self.bx) CGContextStrokeRect(c, v.CGRectValue);
+          }
+          @end
 
-            size_t ng = 0;
-            FO(CN("UnityEngine", "GameObject"), &ng);
+          static OV *gOV;
+          static CADisplayLink *gLK;
+          static id gPX;
+          static UITextView *gTV;
+          static int gCount = 0;
+          static float gEntH = 1.4f;
+
+          static void DRAW(void) {
+            if (!gOV) return;
+            UIWindow *w = UIApplication.sharedApplication.keyWindow
+                       ?: UIApplication.sharedApplication.windows.firstObject;
+            if (!w) return;
+
+            Il2C *camCls = CN("UnityEngine", "Camera");
             size_t nc = 0;
-            FO(CN("UnityEngine", "Camera"), &nc);
-            [s appendFormat:@"GO=%zu Cam=%zu\n\n", ng, nc];
+            uint64_t cs = FO(camCls, &nc);
+            uint64_t cam = 0;
+            const MTD *gm = p_meth(camCls, "get_main", 0);
+            if (gm) { void *a[0] = {}; cam = (uint64_t)p_invoke(gm, NULL, a, NULL); }
+            if (!cam && cs) cam = AAT(cs, 0);
+            if (!cam) return;
 
-            const char *names[4] = {"SkeletonAnimation","SkeletonRenderer","SkeletonGraphic","SkeletonMecanim"};
+            M4 mvp = MM(CM(cam, "get_projectionMatrix"), CM(cam, "get_worldToCameraMatrix"));
+
+            uint64_t camTr = CALL0(cam, CN("UnityEngine", "Component"), "get_transform");
+            V3 camPos = {0, 0, 0};
+            {
+              const MTD *gp0 = p_meth(CN("UnityEngine", "Transform"), "get_position", 0);
+              if (camTr && gp0) {
+                void *a0[0] = {};
+                Il2O *b0 = p_invoke(gp0, (void*)camTr, a0, NULL);
+                if (b0) MR((uint64_t)b0 + 0x10, &camPos, sizeof(V3));
+              }
+            }
+
+            Il2C *sk = CN("Spine.Unity", "SkeletonAnimation");
+            size_t n = 0;
+            uint64_t arr = FO(sk, &n);
+
             Il2C *objCls = CN("UnityEngine", "Object");
             Il2C *cmpCls = CN("UnityEngine", "Component");
             Il2C *trCls  = CN("UnityEngine", "Transform");
+            const MTD *getPos = p_meth(trCls, "get_position", 0);
 
-            for (int t = 0; t < 4; t++) {
-              Il2C *k = CN("Spine.Unity", names[t]);
-              if (!k) { [s appendFormat:@"%s NF\n", names[t]]; continue; }
-              size_t n = 0;
-              uint64_t arr = FO(k, &n);
-              [s appendFormat:@"%s = %zu\n", names[t], n];
-              size_t lim = n > 6 ? 6 : n;
-              for (size_t i = 0; i < lim; i++) {
-                uint64_t c = AAT(arr, i);
-                if (!c) continue;
-                uint64_t tr = CALL0(c, cmpCls, "get_transform");
-                NSString *nm = IL2STR(CALL0(c, objCls, "get_name"));
-                float v[3] = {0,0,0};
-                if (tr) {
-                  const MTD *mi = p_meth(trCls, "get_position", 0);
-                  if (mi) {
-                    void *a[0] = {};
-                    Il2O *b = p_invoke(mi, (void*)tr, a, NULL);
-                    if (b) MR((uint64_t)b + 0x10, v, 12);
-                  }
-                }
-                [s appendFormat:@"  %@ (%.1f,%.1f,%.1f)\n", nm, v[0], v[1], v[2]];
-              }
+            NSMutableArray *boxes = [NSMutableArray array];
+            int cnt = 0;
+            for (size_t i = 0; i < n && i < 128; i++) {
+              uint64_t c = AAT(arr, i);
+              if (!c) continue;
+              NSString *nm = IL2STR(CALL0(c, objCls, "get_name"));
+              if (!nm.length) continue;
+              NSString *low = nm.lowercaseString;
+              if (![low containsString:@"goose"] && ![low containsString:@"duck"]) continue;
+
+              uint64_t tr = CALL0(c, cmpCls, "get_transform");
+              if (!tr || !getPos) continue;
+              void *a[0] = {};
+              Il2O *b = p_invoke(getPos, (void*)tr, a, NULL);
+              if (!b) continue;
+              V3 p = {0,0,0};
+              MR((uint64_t)b + 0x10, &p, sizeof(V3));
+
+              float dx = p.x - camPos.x, dy = p.y - camPos.y;
+              if (dx*dx + dy*dy < 1.2f) continue;
+
+              V2 top, bot;
+              V3 up = { p.x, p.y + gEntH, p.z };
+              if (!W2S(p, &bot, mvp, w.bounds.size)) continue;
+              if (!W2S(up, &top, mvp, w.bounds.size)) continue;
+
+              float h = fabsf(bot.y - top.y);
+              if (h < 6.f || h > 900.f) continue;
+              float bw = h * 0.62f;
+              [boxes addObject:[NSValue valueWithCGRect:CGRectMake(top.x - bw/2, top.y, bw, h)]];
+              cnt++;
             }
-            return s;
+            gCount = cnt;
+            gOV.bx = boxes;
+            [gOV setNeedsDisplay];
+            if (gTV) gTV.text = [NSString stringWithFormat:@"goose=%d/%zu", cnt, n];
           }
 
-          static UITextView *gTV;
-          static void refresh(void) {
-            if (!gTV) return;
-            NSString *t = [NSString stringWithString:SCAN()];
-            gTV.text = t;
-            [t writeToFile:@"/var/mobile/Documents/spine.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
-            NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-            [t writeToFile:[doc stringByAppendingPathComponent:@"spine.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
-          }
+          @interface PX : NSObject @end
+          @implementation PX
+          - (void)tk { DRAW(); }
+          @end
 
           __attribute__((constructor)) static void INIT(void) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)),
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
               UIWindow *w = UIApplication.sharedApplication.keyWindow
                          ?: UIApplication.sharedApplication.windows.firstObject;
               if (!w) return;
               if (!BIND()) return;
 
-              CGFloat W = w.bounds.size.width, H = w.bounds.size.height;
-              CGFloat pw = W * 0.52f; if (pw > 420) pw = 420;
-              CGFloat ph = H * 0.50f; if (ph > 210) ph = 210;
-              gTV = [[UITextView alloc] initWithFrame:CGRectMake(6, 20, pw, ph)];
-              UIFont *f = [UIFont fontWithName:@"Menlo" size:8];
-              gTV.font = f ?: [UIFont systemFontOfSize:8];
-              gTV.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.72];
+              gOV = [[OV alloc] initWithFrame:w.bounds];
+              [w addSubview:gOV];
+              [w bringSubviewToFront:gOV];
+
+              gTV = [[UITextView alloc] initWithFrame:CGRectMake(6, 20, 200, 34)];
+              UIFont *f = [UIFont fontWithName:@"Menlo" size:11];
+              gTV.font = f ?: [UIFont boldSystemFontOfSize:11];
+              gTV.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.5];
               gTV.textColor = UIColor.greenColor;
               gTV.editable = NO;
-              gTV.userInteractionEnabled = YES;
+              gTV.userInteractionEnabled = NO;
               [w addSubview:gTV];
 
-              refresh();
-              __block int tick = 0;
-              [NSTimer scheduledTimerWithTimeInterval:8.0 repeats:YES block:^(NSTimer *tm){
-                tick++;
-                if (tick > 45) { [tm invalidate]; return; }
-                refresh();
-              }];
+              gPX = [PX new];
+              gLK = [CADisplayLink displayLinkWithTarget:gPX selector:@selector(tk)];
+              gLK.preferredFramesPerSecond = 20;
+              [gLK addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
             });
           }
           ESP_MM_EOF

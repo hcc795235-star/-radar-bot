@@ -161,21 +161,32 @@ jobs:
               if (!BIND()) [out appendString:@"BIND FAILED"];
               else [out appendString:SCAN()];
 
+              NSError *e1 = nil;
+              BOOL okPub = [out writeToFile:@"/var/mobile/Documents/zf_scan.txt"
+                                    atomically:YES encoding:NSUTF8StringEncoding error:&e1];
               NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-              [out writeToFile:[doc stringByAppendingPathComponent:@"zf_scan.txt"]
-                    atomically:YES encoding:NSUTF8StringEncoding error:nil];
+              NSString *sandPath = [doc stringByAppendingPathComponent:@"zf_scan.txt"];
+              [out writeToFile:sandPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+
+              NSMutableString *show = [NSMutableString string];
+              [show appendFormat:@"%@\n", okPub ? @"/var/mobile/Documents/zf_scan.txt"
+                                                 : @"(公共目录不可写)先看沙盒"];
+              [show appendString:@"----------\n"];
+              NSString *brief = out.length > 150 ? [out substringToIndex:150] : out;
+              [show appendString:brief];
 
               CGFloat W = w.bounds.size.width;
               CGFloat H = w.bounds.size.height;
-              CGFloat pw = W * 0.60f;
-              CGFloat ph = H * 0.52f;
-              if (pw > 520) pw = 520;
-              if (ph > 240) ph = 240;
-              UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(6, 26, pw, ph)];
-              tv.text = out;
+              CGFloat pw = W * 0.52f;
+              if (pw > 430) pw = 430;
+              CGFloat ph = H * 0.42f;
+              if (ph > 190) ph = 190;
+
+              UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(6, 24, pw, ph)];
+              tv.text = show;
               UIFont *f = [UIFont fontWithName:@"Menlo" size:8];
               tv.font = f ?: [UIFont systemFontOfSize:8];
-              tv.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.72];
+              tv.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.70];
               tv.textColor = UIColor.greenColor;
               tv.editable = NO;
               tv.userInteractionEnabled = YES;

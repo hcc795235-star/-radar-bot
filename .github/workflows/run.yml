@@ -113,12 +113,16 @@ jobs:
               for (size_t j = 0; j < c; j++) {
                 Il2C *k = il2cpp_image_get_class(im, j);
                 if (!k) continue;
+                const char *nm = il2cpp_class_get_name(k);
+                if (!nm) continue;
                 const char *ns = il2cpp_class_get_namespace(k);
-                if (!ns || strncmp(ns, "Zf", 2) != 0) continue;
+                bool inZf = (strncmp(nm, "Zf", 2) == 0);
+                if (!inZf && !(ns && strncmp(ns, "Zf", 2) == 0)) continue;
                 int fc = fcount(k);
                 ztot++;
                 if (zn < 80) { zc[zn] = k; zf[zn] = fc; zn++; }
-                if (strncmp(ns, "Zf.Asset.Role", 13) == 0 && rn < 10) {
+                if ((strncmp(nm, "Zf.Asset.Role", 13) == 0 ||
+                     (ns && strncmp(ns, "Zf.Asset.Role", 13) == 0)) && rn < 10) {
                   rc[rn] = k; rf[rn] = fc; rn++;
                 }
               }
@@ -133,8 +137,8 @@ jobs:
               const char *ns = il2cpp_class_get_namespace(zc[i]);
               const char *v3 = hasType(zc[i], "Vector3") ? "V" : " ";
               const char *st = hasType(zc[i], "String") ? "S" : " ";
-              [s appendFormat:@"%s%s %s.%s f=%d\n", v3, st,
-                 (ns && ns[0]) ? ns : "-", nm, zf[i]];
+              [s appendFormat:@"%s%s %s%s f=%d\n", v3, st,
+                 (ns && ns[0]) ? ns : "", nm, zf[i]];
             }
             [s appendString:@"\n(Zf.Asset.Role 详情)\n"];
             int rs = rn > 3 ? 3 : rn;
@@ -162,7 +166,12 @@ jobs:
                     atomically:YES encoding:NSUTF8StringEncoding error:nil];
 
               CGFloat W = w.bounds.size.width;
-              UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(8, 44, W - 16, 330)];
+              CGFloat H = w.bounds.size.height;
+              CGFloat pw = W * 0.60f;
+              CGFloat ph = H * 0.52f;
+              if (pw > 520) pw = 520;
+              if (ph > 240) ph = 240;
+              UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(6, 26, pw, ph)];
               tv.text = out;
               UIFont *f = [UIFont fontWithName:@"Menlo" size:8];
               tv.font = f ?: [UIFont systemFontOfSize:8];
@@ -171,7 +180,7 @@ jobs:
               tv.editable = NO;
               tv.userInteractionEnabled = YES;
               [w addSubview:tv];
-              [tv performSelector:@selector(removeFromSuperview) withObject:nil afterDelay:20.0];
+              [tv performSelector:@selector(removeFromSuperview) withObject:nil afterDelay:12.0];
             });
           }
           ESP_MM_EOF

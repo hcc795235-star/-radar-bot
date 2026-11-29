@@ -19,155 +19,272 @@ jobs:
           cat > ESP.mm <<'ESP_MM_EOF'
           #include <mach/mach.h>
           #include <dlfcn.h>
-          #include <string.h>
+          #include <math.h>
           #import <UIKit/UIKit.h>
 
           static bool MR(uint64_t a, void *b, size_t n) {
             vm_size_t g = 0;
             return a && n && vm_read_overwrite(mach_task_self(), (vm_address_t)a, n, (vm_address_t)b, &g) == KERN_SUCCESS && g == n;
           }
-          typedef void Il2D, Il2I, Il2C, Il2O, Il2T, Il2A;
+          template <class T> static T RD(uint64_t a) { T v{}; return MR(a, &v, sizeof(T)) ? v : T{}; }
+          struct V3 { float x, y, z; };
+          struct V2 { float x, y; };
+          struct M4 { float m[16]; };
+          typedef void Il2D, Il2I, Il2C, Il2O, Il2T, Il2A, MTD;
 
-          static Il2D*  (*il2cpp_domain_get)(void);
-          static Il2A** (*il2cpp_domain_get_assemblies)(Il2D*, size_t*);
-          static Il2I*  (*il2cpp_assembly_get_image)(Il2A*);
-          static Il2C*  (*il2cpp_class_from_name)(const Il2I*, const char*, const char*);
-          static Il2C*  (*il2cpp_class_get_parent)(Il2C*);
-          static const char* (*il2cpp_class_get_name)(Il2C*);
-          static const char* (*il2cpp_class_get_namespace)(Il2C*);
-          static void** (*il2cpp_class_get_fields)(Il2C*, void**);
-          static const char* (*il2cpp_field_get_name)(void*);
-          static size_t (*il2cpp_field_get_offset)(void*);
-          static Il2T*  (*il2cpp_field_get_type)(void*);
-          static const char* (*il2cpp_type_get_name)(const Il2T*);
-          static size_t (*il2cpp_image_get_class_count)(const Il2I*);
-          static Il2C*  (*il2cpp_image_get_class)(const Il2I*, size_t);
+          static Il2D*  (*p_domain_get)(void);
+          static Il2A** (*p_get_asm)(Il2D*, size_t*);
+          static Il2I*  (*p_asm_img)(Il2A*);
+          static Il2C*  (*p_cfn)(const Il2I*, const char*, const char*);
+          static const MTD* (*p_meth)(Il2C*, const char*, int);
+          static Il2O*  (*p_invoke)(const MTD*, void*, void**, void**);
+          static Il2T*  (*p_cls_type)(Il2C*);
+          static Il2O*  (*p_type_obj)(const Il2T*);
 
           static bool BIND(void) {
             void *h = dlopen(NULL, RTLD_NOW);
-          #define B(x) do{*(void**)&il2cpp_##x=dlsym(h,"il2cpp_"#x);if(!il2cpp_##x)*(void**)&il2cpp_##x=dlsym(RTLD_DEFAULT,"il2cpp_"#x);}while(0)
-            B(domain_get); B(domain_get_assemblies); B(assembly_get_image);
-            B(class_from_name); B(class_get_name); B(class_get_namespace); B(class_get_parent);
-            B(class_get_fields); B(field_get_name); B(field_get_offset);
-            B(field_get_type); B(type_get_name);
-            B(image_get_class_count); B(image_get_class);
+          #define B(x,y) do{*(void**)&y=dlsym(h,"il2cpp_"#x);if(!y)*(void**)&y=dlsym(RTLD_DEFAULT,"il2cpp_"#x);}while(0)
+            B(domain_get, p_domain_get);
+            B(domain_get_assemblies, p_get_asm);
+            B(assembly_get_image, p_asm_img);
+            B(class_from_name, p_cfn);
+            B(class_get_method_from_name, p_meth);
+            B(runtime_invoke, p_invoke);
+            B(class_get_type, p_cls_type);
+            B(type_get_object, p_type_obj);
           #undef B
-            return il2cpp_domain_get && il2cpp_class_from_name && il2cpp_class_get_fields;
+            return p_domain_get && p_cfn && p_meth && p_invoke && p_cls_type && p_type_obj;
           }
 
-          static int fcount(Il2C *k) {
-            void *it = NULL; int c = 0;
-            while (il2cpp_class_get_fields(k, &it)) { c++; if (c > 120) break; }
-            return c;
-          }
-
-          static bool hasType(Il2C *k, const char *needle) {
-            void *it = NULL; void *f;
-            while ((f = il2cpp_class_get_fields(k, &it))) {
-              Il2T *ft = il2cpp_field_get_type(f);
-              if (!ft) continue;
-              const char *tn = il2cpp_type_get_name(ft);
-              if (tn && strstr(tn, needle)) return true;
-            }
-            return false;
-          }
-
-          static NSString *DUMPF(Il2C *k, int maxf) {
-            NSMutableString *s = [NSMutableString string];
-            void *iter = NULL; void *f; int n = 0;
-            while ((f = il2cpp_class_get_fields(k, &iter)) && n < maxf) {
-              const char *nm = il2cpp_field_get_name(f);
-              size_t off = il2cpp_field_get_offset(f);
-              const char *tn = "?";
-              Il2T *ft = il2cpp_field_get_type(f);
-              if (ft && il2cpp_type_get_name) tn = il2cpp_type_get_name(ft);
-              [s appendFormat:@"%.16s %s @%zx\n", nm ? nm : "?", tn ? tn : "?", off];
-              n++;
-            }
-            return s;
-          }
-
-          static void sortDown(Il2C **c, int *f, int n) {
-            for (int i = 0; i < n; i++)
-              for (int j = i + 1; j < n; j++)
-                if (f[j] > f[i]) {
-                  Il2C *t = c[i]; c[i] = c[j]; c[j] = t;
-                  int x = f[i]; f[i] = f[j]; f[j] = x;
-                }
-          }
-
-          static NSString *SCAN(void) {
-            NSMutableString *s = [NSMutableString string];
-            Il2D *d = il2cpp_domain_get();
-            if (!d) return @"domain NULL";
-
-            NSString *pubP = @"/var/mobile/Documents/alldump.txt";
-            NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-            NSString *sandP = [doc stringByAppendingPathComponent:@"alldump.txt"];
-
-            FILE *f = fopen(pubP.UTF8String, "w");
-            BOOL pubOk = (f != NULL);
-            if (!f) f = fopen(sandP.UTF8String, "w");
-            if (!f) return @"fopen 失败";
-
-            size_t n = 0;
-            Il2A **as = il2cpp_domain_get_assemblies(d, &n);
-            size_t clsTotal = 0;
+          static Il2C* CN(const char *ns, const char *nm) {
+            Il2D *d = p_domain_get(); if (!d) return NULL;
+            size_t n = 0; Il2A **as = p_get_asm(d, &n); if (!as) return NULL;
             for (size_t i = 0; i < n; i++) {
-              Il2I *im = il2cpp_assembly_get_image(as[i]);
-              if (!im) continue;
-              size_t c = il2cpp_image_get_class_count(im);
-              clsTotal += c;
-              for (size_t j = 0; j < c; j++) {
-                Il2C *k = il2cpp_image_get_class(im, j);
-                if (!k) continue;
-                const char *nm = il2cpp_class_get_name(k);
-                const char *ns = il2cpp_class_get_namespace(k);
-                fprintf(f, "C %s.%s\n", (ns && ns[0]) ? ns : "", nm ? nm : "?");
-                if (il2cpp_class_get_parent) {
-                  Il2C *par = il2cpp_class_get_parent(k);
-                  if (par) fprintf(f, " P %s\n", il2cpp_class_get_name(par) ? il2cpp_class_get_name(par) : "?");
-                }
-                void *it = NULL; void *fd;
-                int fc = 0;
-                while ((fd = il2cpp_class_get_fields(k, &it))) {
-                  const char *fn = il2cpp_field_get_name(fd);
-                  size_t off = il2cpp_field_get_offset(fd);
-                  const char *tn = "?";
-                  Il2T *ft = il2cpp_field_get_type(fd);
-                  if (ft && il2cpp_type_get_name) tn = il2cpp_type_get_name(ft);
-                  fprintf(f, " F %s %s %zx\n", fn ? fn : "?", tn ? tn : "?", off);
-                  fc++;
-                  if (fc > 200) break;
+              Il2I *im = p_asm_img(as[i]); if (!im) continue;
+              Il2C *k = p_cfn(im, ns, nm); if (k) return k;
+            }
+            return NULL;
+          }
+          static inline uint64_t ALEN(uint64_t a) { return RD<size_t>(a + 0x18); }
+          static inline uint64_t AAT(uint64_t a, size_t i) { return RD<uint64_t>(a + 0x20 + i * 8); }
+
+          static const MTD *gFO = NULL;
+          static int gSig = 0;
+          static uint64_t FO(Il2C *k, size_t *cnt) {
+            if (!gFO) {
+              Il2C *o = CN("UnityEngine", "Object"); if (!o) return 0;
+              gFO = p_meth(o, "FindObjectsOfType", 1);
+              if (gFO) gSig = 1;
+              if (!gFO) { gFO = p_meth(o, "FindObjectsByType", 2); if (gFO) gSig = 2; }
+            }
+            if (!gFO || !k) return 0;
+            Il2O *ty = p_type_obj(p_cls_type(k)); if (!ty) return 0;
+            int zero = 0;
+            void *a1[1] = { ty };
+            void *a2[2] = { ty, &zero };
+            Il2O *r = p_invoke(gFO, NULL, (gSig == 1) ? a1 : a2, NULL);
+            if (!r) return 0;
+            if (cnt) *cnt = ALEN((uint64_t)r);
+            return (uint64_t)r;
+          }
+
+          static NSString *IL2STR(uint64_t s) {
+            if (!s) return @"";
+            int32_t len = RD<int32_t>(s + 0x10);
+            if (len <= 0 || len > 40) return @"";
+            unichar buf[48];
+            if (!MR(s + 0x14, buf, (size_t)len * 2)) return @"";
+            return [NSString stringWithCharacters:buf length:(NSUInteger)len];
+          }
+          static uint64_t CALL0(uint64_t o, Il2C *c, const char *m) {
+            if (!c || !o) return 0;
+            const MTD *mi = p_meth(c, m, 0);
+            if (!mi) return 0;
+            void *a[0] = {};
+            return (uint64_t)p_invoke(mi, (void*)o, a, NULL);
+          }
+
+          static M4 CM(uint64_t cam, const char *sel) {
+            const MTD *mi = p_meth(CN("UnityEngine", "Camera"), sel, 0);
+            if (!mi) return (M4){0};
+            void *a[0] = {};
+            Il2O *b = p_invoke(mi, (void*)cam, a, NULL);
+            M4 r = {0}; if (b) MR((uint64_t)b + 0x10, &r, sizeof(M4));
+            return r;
+          }
+          static M4 MM(M4 a, M4 b) {
+            M4 r = {0};
+            for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) for (int k = 0; k < 4; k++)
+              r.m[i*4+j] += a.m[k*4+j] * b.m[i*4+k];
+            return r;
+          }
+          static BOOL W2S(V3 w, V2 *o, M4 m, CGSize s) {
+            float cx = m.m[0]*w.x + m.m[4]*w.y + m.m[8]*w.z  + m.m[12];
+            float cy = m.m[1]*w.x + m.m[5]*w.y + m.m[9]*w.z  + m.m[13];
+            float cw = m.m[3]*w.x + m.m[7]*w.y + m.m[11]*w.z + m.m[15];
+            if (fabsf(cw) < 0.001f) return NO;
+            o->x = (cx/cw * 0.5f + 0.5f) * s.width;
+            o->y = (1.0f - (cy/cw * 0.5f + 0.5f)) * s.height;
+            return YES;
+          }
+
+          @interface OV : UIView
+          @end
+          @implementation OV
+          {
+            NSMutableArray *_r;
+            NSMutableArray *_g;
+            NSMutableArray *_y;
+            NSMutableArray *_t;
+          }
+          - (instancetype)initWithFrame:(CGRect)f {
+            if ((self = [super initWithFrame:f])) {
+              self.backgroundColor = UIColor.clearColor; self.opaque = NO;
+              self.userInteractionEnabled = NO;
+              self.layer.contentsScale = UIScreen.mainScreen.scale;
+              _r = [NSMutableArray array]; _g = [NSMutableArray array];
+              _y = [NSMutableArray array]; _t = [NSMutableArray array];
+            }
+            return self;
+          }
+          - (void)setData:(NSArray*)r green:(NSArray*)g yellow:(NSArray*)y text:(NSArray*)t {
+            _r = [r mutableCopy]; _g = [g mutableCopy];
+            _y = [y mutableCopy]; _t = [t mutableCopy];
+            [self setNeedsDisplay];
+          }
+          - (void)drawRect:(CGRect)rect {
+            CGContextRef c = UIGraphicsGetCurrentContext();
+            CGContextSetLineWidth(c, 2.2);
+            for (NSValue *v in _g) {
+              CGContextSetStrokeColorWithColor(c, UIColor.greenColor.CGColor);
+              CGContextStrokeRect(c, v.CGRectValue);
+            }
+            for (NSValue *v in _r) {
+              CGContextSetStrokeColorWithColor(c, UIColor.redColor.CGColor);
+              CGContextStrokeRect(c, v.CGRectValue);
+            }
+            for (NSValue *v in _y) {
+              CGContextSetStrokeColorWithColor(c, UIColor.yellowColor.CGColor);
+              CGContextStrokeRect(c, v.CGRectValue);
+            }
+            for (NSDictionary *d in _t) {
+              [d[@"s"] drawAtPoint:[d[@"p"] CGPointValue]
+                    withAttributes:@{ NSFontAttributeName: [UIFont boldSystemFontOfSize:11],
+                                      NSForegroundColorAttributeName: d[@"c"] }];
+            }
+          }
+          @end
+
+          static OV *gOV;
+          static CADisplayLink *gLK;
+          static id gPX;
+          static UITextView *gTV;
+          static float gEntH = 1.35f;
+
+          static void DRAW(void) {
+            if (!gOV) return;
+            UIWindow *w = UIApplication.sharedApplication.keyWindow
+                       ?: UIApplication.sharedApplication.windows.firstObject;
+            if (!w) return;
+
+            Il2C *camCls = CN("UnityEngine", "Camera");
+            size_t nc = 0;
+            uint64_t cs = FO(camCls, &nc);
+            uint64_t cam = 0;
+            const MTD *gm = p_meth(camCls, "get_main", 0);
+            if (gm) { void *a[0] = {}; cam = (uint64_t)p_invoke(gm, NULL, a, NULL); }
+            if (!cam && cs) cam = AAT(cs, 0);
+            if (!cam) return;
+            M4 mvp = MM(CM(cam, "get_projectionMatrix"), CM(cam, "get_worldToCameraMatrix"));
+
+            V3 camPos = {0,0,0};
+            uint64_t camTr = CALL0(cam, CN("UnityEngine", "Component"), "get_transform");
+            {
+              const MTD *gp = p_meth(CN("UnityEngine", "Transform"), "get_position", 0);
+              if (camTr && gp) { void *a[0] = {}; Il2O *b = p_invoke(gp, (void*)camTr, a, NULL);
+                if (b) MR((uint64_t)b + 0x10, &camPos, sizeof(V3)); }
+            }
+
+            Il2C *rspC = CN("", "RoleStatusProfiler");
+            size_t nr = 0;
+            uint64_t ra = rspC ? FO(rspC, &nr) : 0;
+            NSMutableArray *red = [NSMutableArray array];
+            NSMutableArray *grn = [NSMutableArray array];
+            NSMutableArray *yel = [NSMutableArray array];
+            NSMutableArray *txt = [NSMutableArray array];
+            int ducks = 0, geese = 0, total = 0;
+
+            if (!ra || !nr) {
+              if (gTV) gTV.text = @"no profiler";
+              [gOV setData:red green:grn yellow:yel text:txt];
+              return;
+            }
+
+            for (size_t p = 0; p < nr && p < 4; p++) {
+              uint64_t rsp = AAT(ra, p);
+              if (!rsp) continue;
+              uint64_t list = RD<uint64_t>(rsp + 0x38);
+              if (!list) continue;
+              uint64_t items = RD<uint64_t>(list + 0x10);
+              int32_t size = RD<int32_t>(list + 0x18);
+              if (!items || size <= 0) continue;
+
+              for (int i = 0; i < size && i < 40; i++) {
+                uint64_t pa = RD<uint64_t>(items + 0x20 + i * 8);
+                if (!pa) continue;
+                total++;
+
+                int32_t camp = RD<int32_t>(pa + 0x130);
+                int32_t blood = RD<int32_t>(pa + 0x1ac);
+                uint8_t dead = RD<uint8_t>(pa + 0x230);
+                uint64_t bd = RD<uint64_t>(pa + 0x168);
+                NSString *nm = bd ? IL2STR(RD<uint64_t>(bd + 0x18)) : @"";
+
+                uint64_t go = RD<uint64_t>(pa + 0x18);
+                if (!go) continue;
+                uint64_t tr = CALL0(go, CN("UnityEngine", "GameObject"), "get_transform");
+                if (!tr) continue;
+                const MTD *gp = p_meth(CN("UnityEngine", "Transform"), "get_position", 0);
+                if (!gp) continue;
+                void *a[0] = {};
+                Il2O *b = p_invoke(gp, (void*)tr, a, NULL);
+                if (!b) continue;
+                V3 pos = {0,0,0};
+                MR((uint64_t)b + 0x10, &pos, sizeof(V3));
+
+                float dx = pos.x - camPos.x, dy = pos.y - camPos.y;
+                if (dx*dx + dy*dy < 1.0f) continue;
+
+                V2 top, bot;
+                V3 up = { pos.x, pos.y + gEntH, pos.z };
+                if (!W2S(pos, &bot, mvp, w.bounds.size)) continue;
+                if (!W2S(up, &top, mvp, w.bounds.size)) continue;
+                float h = fabsf(bot.y - top.y);
+                if (h < 8.f || h > 800.f) continue;
+                float bw = h * 0.62f;
+                CGRect rc = CGRectMake(top.x - bw/2, top.y, bw, h);
+
+                NSMutableString *label = [NSMutableString string];
+                if (nm.length) [label appendString:nm];
+                if (camp == 2) { [red addObject:[NSValue valueWithCGRect:rc]]; ducks++; [label appendString:@" 鸭"]; }
+                else if (camp == 3) { [yel addObject:[NSValue valueWithCGRect:rc]]; [label appendString:@" 中"]; }
+                else { [grn addObject:[NSValue valueWithCGRect:rc]]; geese++; }
+                if (dead) [label appendString:@"(死)"];
+                if (label.length) {
+                  [txt addObject:@{ @"s": label,
+                                    @"p": [NSValue valueWithCGPoint:CGPointMake(rc.origin.x, rc.origin.y - 13)],
+                                    @"c": (camp == 2) ? UIColor.redColor : UIColor.greenColor }];
                 }
               }
             }
-            fclose(f);
-
-            NSDictionary *at = [[NSFileManager defaultManager] attributesOfItemAtPath:(pubOk ? pubP : sandP) error:nil];
-            unsigned long long sz = [at[NSFileSize] unsignedLongLongValue];
-            [s appendFormat:@"%s\n", pubOk ? "public:/var/mobile/Documents/alldump.txt" : "sandbox only"];
-            [s appendFormat:@"asm=%zu cls=%zu\n", n, clsTotal];
-            [s appendFormat:@"size=%llu KB\n", sz / 1024];
-            [s appendString:@"send this file to me"];
-            return s;
+            [gOV setData:red green:grn yellow:yel text:txt];
+            if (gTV) gTV.text = [NSString stringWithFormat:@"鸭=%d 鹅=%d 总=%d", ducks, geese, total];
           }
 
-          static UITextView *gTV;
-          static size_t gLast = 0;
-          static int gRound = 0;
-
-          static size_t classTotal(void) {
-            Il2D *d = il2cpp_domain_get(); if (!d) return 0;
-            size_t n = 0; Il2A **as = il2cpp_domain_get_assemblies(d, &n);
-            if (!as) return 0;
-            size_t t = 0;
-            for (size_t i = 0; i < n; i++) {
-              Il2I *im = il2cpp_assembly_get_image(as[i]); if (!im) continue;
-              t += il2cpp_image_get_class_count(im);
-            }
-            return t;
-          }
+          @interface PX : NSObject @end
+          @implementation PX
+          - (void)tk { DRAW(); }
+          @end
 
           __attribute__((constructor)) static void INIT(void) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6 * NSEC_PER_SEC)),
@@ -177,27 +294,23 @@ jobs:
               if (!w) return;
               if (!BIND()) return;
 
-              gTV = [[UITextView alloc] initWithFrame:CGRectMake(6, 20, 220, 46)];
-              UIFont *f = [UIFont fontWithName:@"Menlo" size:10];
-              gTV.font = f ?: [UIFont systemFontOfSize:10];
-              gTV.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.55];
+              gOV = [[OV alloc] initWithFrame:w.bounds];
+              [w addSubview:gOV];
+              [w bringSubviewToFront:gOV];
+
+              gTV = [[UITextView alloc] initWithFrame:CGRectMake(6, 20, 200, 30)];
+              UIFont *f = [UIFont fontWithName:@"Menlo" size:11];
+              gTV.font = f ?: [UIFont boldSystemFontOfSize:11];
+              gTV.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.5];
               gTV.textColor = UIColor.greenColor;
               gTV.editable = NO;
               gTV.userInteractionEnabled = NO;
               [w addSubview:gTV];
 
-              [NSTimer scheduledTimerWithTimeInterval:20.0 repeats:YES block:^(NSTimer *tm){
-                gRound++;
-                size_t now = classTotal();
-                if (gTV) gTV.text = [NSString stringWithFormat:@"cls=%zu (last=%zu)\nr%d", now, gLast, gRound];
-                if (now != gLast) {
-                  NSString *r = SCAN();
-                  gLast = now;
-                  if (gTV) gTV.text = [NSString stringWithFormat:@"dump cls=%zu\nr%d", now, gRound];
-                  (void)r;
-                }
-                if (gRound > 60) [tm invalidate];
-              }];
+              gPX = [PX new];
+              gLK = [CADisplayLink displayLinkWithTarget:gPX selector:@selector(tk)];
+              gLK.preferredFramesPerSecond = 15;
+              [gLK addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
             });
           }
           ESP_MM_EOF

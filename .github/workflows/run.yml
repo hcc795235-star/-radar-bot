@@ -65,17 +65,25 @@ jobs:
           static inline uint64_t ALEN(uint64_t a) { return RD<size_t>(a + 0x18); }
           static inline uint64_t AAT(uint64_t a, size_t i) { return RD<uint64_t>(a + 0x20 + i * 8); }
 
+          static int gSig = 0;
+          static const MTD *gFO = NULL;
+
           static uint64_t FO(Il2C *k, size_t *cnt) {
-            static const MTD *mi = NULL;
-            if (!mi) {
+            if (!gFO) {
               Il2C *o = CN("UnityEngine", "Object"); if (!o) return 0;
-              mi = p_meth(o, "FindObjectsOfType", 1);
-              if (!mi) mi = p_meth(o, "FindObjectsByType", 1);
+              gFO = p_meth(o, "FindObjectsOfType", 1);
+              if (gFO) gSig = 1;
+              if (!gFO) { gFO = p_meth(o, "FindObjectsByType", 2); if (gFO) gSig = 2; }
+              if (!gFO) { gFO = p_meth(o, "FindObjectsOfType", 2); if (gFO) gSig = 3; }
             }
-            if (!mi || !k) return 0;
-            Il2O *ty = p_type_obj(p_cls_type(k)); if (!ty) return 0;
-            void *a[1] = { ty };
-            Il2O *r = p_invoke(mi, NULL, a, NULL); if (!r) return 0;
+            if (!gFO || !k) return 0;
+            Il2O *ty = p_type_obj(p_cls_type(k));
+            if (!ty) return 0;
+            int zero = 0;
+            void *a1[1] = { ty };
+            void *a2[2] = { ty, &zero };
+            Il2O *r = p_invoke(gFO, NULL, (gSig == 1) ? a1 : a2, NULL);
+            if (!r) return 0;
             if (cnt) *cnt = ALEN((uint64_t)r);
             return (uint64_t)r;
           }
@@ -83,8 +91,8 @@ jobs:
           static NSString *IL2STR(uint64_t s) {
             if (!s) return @"";
             int32_t len = RD<int32_t>(s + 0x10);
-            if (len <= 0 || len > 90) return @"";
-            unichar buf[96];
+            if (len <= 0 || len > 80) return @"";
+            unichar buf[88];
             if (!MR(s + 0x14, buf, (size_t)len * 2)) return @"";
             return [NSString stringWithCharacters:buf length:(NSUInteger)len];
           }
@@ -98,6 +106,17 @@ jobs:
 
           static NSString *SCAN(void) {
             NSMutableString *s = [NSMutableString string];
+
+            size_t nt = 0;
+            uint64_t ta = FO(CN("UnityEngine", "Transform"), &nt);
+            [s appendFormat:@"sig=%d Transform=%zu\n", gSig, nt];
+
+            size_t ng = 0;
+            FO(CN("UnityEngine", "GameObject"), &ng);
+            size_t nc = 0;
+            FO(CN("UnityEngine", "Camera"), &nc);
+            [s appendFormat:@"GO=%zu Cam=%zu\n\n", ng, nc];
+
             const char *names[4] = {"SkeletonAnimation","SkeletonRenderer","SkeletonGraphic","SkeletonMecanim"};
             Il2C *objCls = CN("UnityEngine", "Object");
             Il2C *cmpCls = CN("UnityEngine", "Component");
@@ -105,11 +124,11 @@ jobs:
 
             for (int t = 0; t < 4; t++) {
               Il2C *k = CN("Spine.Unity", names[t]);
-              if (!k) { [s appendFormat:@"%s: NF\n", names[t]]; continue; }
+              if (!k) { [s appendFormat:@"%s NF\n", names[t]]; continue; }
               size_t n = 0;
               uint64_t arr = FO(k, &n);
               [s appendFormat:@"%s = %zu\n", names[t], n];
-              size_t lim = n > 8 ? 8 : n;
+              size_t lim = n > 6 ? 6 : n;
               for (size_t i = 0; i < lim; i++) {
                 uint64_t c = AAT(arr, i);
                 if (!c) continue;
@@ -126,9 +145,18 @@ jobs:
                 }
                 [s appendFormat:@"  %@ (%.1f,%.1f,%.1f)\n", nm, v[0], v[1], v[2]];
               }
-              [s appendString:@"\n"];
             }
             return s;
+          }
+
+          static UITextView *gTV;
+          static void refresh(void) {
+            if (!gTV) return;
+            NSString *t = [NSString stringWithString:SCAN()];
+            gTV.text = t;
+            [t writeToFile:@"/var/mobile/Documents/spine.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+            [t writeToFile:[doc stringByAppendingPathComponent:@"spine.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
           }
 
           __attribute__((constructor)) static void INIT(void) {
@@ -137,27 +165,27 @@ jobs:
               UIWindow *w = UIApplication.sharedApplication.keyWindow
                          ?: UIApplication.sharedApplication.windows.firstObject;
               if (!w) return;
-              NSMutableString *out = [NSMutableString string];
-              if (!BIND()) [out appendString:@"BIND FAILED"];
-              else [out appendString:SCAN()];
-
-              [out writeToFile:@"/var/mobile/Documents/spine.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
-              NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-              [out writeToFile:[doc stringByAppendingPathComponent:@"spine.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+              if (!BIND()) return;
 
               CGFloat W = w.bounds.size.width, H = w.bounds.size.height;
-              CGFloat pw = W * 0.55f; if (pw > 460) pw = 460;
-              CGFloat ph = H * 0.55f; if (ph > 230) ph = 230;
-              UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(6, 22, pw, ph)];
-              tv.text = out;
+              CGFloat pw = W * 0.52f; if (pw > 420) pw = 420;
+              CGFloat ph = H * 0.50f; if (ph > 210) ph = 210;
+              gTV = [[UITextView alloc] initWithFrame:CGRectMake(6, 20, pw, ph)];
               UIFont *f = [UIFont fontWithName:@"Menlo" size:8];
-              tv.font = f ?: [UIFont systemFontOfSize:8];
-              tv.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.72];
-              tv.textColor = UIColor.greenColor;
-              tv.editable = NO;
-              tv.userInteractionEnabled = YES;
-              [w addSubview:tv];
-              [tv performSelector:@selector(removeFromSuperview) withObject:nil afterDelay:300.0];
+              gTV.font = f ?: [UIFont systemFontOfSize:8];
+              gTV.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.72];
+              gTV.textColor = UIColor.greenColor;
+              gTV.editable = NO;
+              gTV.userInteractionEnabled = YES;
+              [w addSubview:gTV];
+
+              refresh();
+              __block int tick = 0;
+              [NSTimer scheduledTimerWithTimeInterval:8.0 repeats:YES block:^(NSTimer *tm){
+                tick++;
+                if (tick > 45) { [tm invalidate]; return; }
+                refresh();
+              }];
             });
           }
           ESP_MM_EOF

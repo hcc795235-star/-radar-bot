@@ -18,6 +18,7 @@ jobs:
         run: |
           cat > ESP.mm <<'ESP_MM_EOF'
           #include <mach/mach.h>
+          #include <mach/vm_region.h>
           #include <dlfcn.h>
           #include <math.h>
           #import <UIKit/UIKit.h>
@@ -91,8 +92,8 @@ jobs:
           static NSString *IL2STR(uint64_t s) {
             if (!s) return @"";
             int32_t len = RD<int32_t>(s + 0x10);
-            if (len <= 0 || len > 40) return @"";
-            unichar buf[48];
+            if (len <= 0 || len > 32) return @"";
+            unichar buf[40];
             if (!MR(s + 0x14, buf, (size_t)len * 2)) return @"";
             return [NSString stringWithCharacters:buf length:(NSUInteger)len];
           }
@@ -128,14 +129,63 @@ jobs:
             return YES;
           }
 
+          #define MAXA 40
+          static uint64_t gA[MAXA];
+          static int gAN = 0;
+          static int gScanTag = 0;
+
+          static void scanActors(void) {
+            gScanTag = 0;
+            gAN = 0;
+            Il2C *cls = CN("Goose.Actors", "PlayerActor");
+            if (!cls) { gScanTag = -1; return; }
+            uint64_t target = (uint64_t)cls;
+            vm_address_t addr = 0;
+            size_t chunk = 512 * 1024;
+            void *buf = malloc(chunk);
+            if (!buf) { gScanTag = -2; return; }
+            int guard = 0;
+            while (guard++ < 40000 && gAN < MAXA) {
+              vm_size_t size = 0;
+              struct vm_region_basic_info_64 info;
+              mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64;
+              mach_port_t obj = MACH_PORT_NULL;
+              if (vm_region_64(mach_task_self(), &addr, &size, VM_REGION_BASIC_INFO_64,
+                               (vm_region_info_t)&info, &cnt, &obj) != KERN_SUCCESS) break;
+              if ((info.protection & VM_PROT_WRITE) && size > 0 && size < (1024ULL << 20)) {
+                for (uint64_t p = addr; p + 8 <= addr + size && gAN < MAXA; p += chunk) {
+                  size_t remain = (size_t)(addr + size - p);
+                  size_t len = remain < chunk ? remain : chunk;
+                  vm_size_t out = 0;
+                  if (vm_read_overwrite(mach_task_self(), p, len, (vm_address_t)buf, &out) == KERN_SUCCESS && out >= 8) {
+                    uint64_t *q = (uint64_t *)buf;
+                    for (size_t i = 0; i + 8 <= out; i += 8) {
+                      if (q[i/8] == target) {
+                        uint64_t cand = p + i;
+                        int64_t uid = RD<int64_t>(cand + 0x110);
+                        int32_t camp = RD<int32_t>(cand + 0x130);
+                        uint64_t go = RD<uint64_t>(cand + 0x18);
+                        if (uid != 0 && camp >= 0 && camp <= 3 && go) {
+                          bool dup = false;
+                          for (int k = 0; k < gAN; k++) if (gA[k] == cand) { dup = true; break; }
+                          if (!dup) gA[gAN++] = cand;
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              addr += size;
+            }
+            free(buf);
+            gScanTag = 1;
+          }
+
           @interface OV : UIView
           @end
           @implementation OV
           {
-            NSMutableArray *_r;
-            NSMutableArray *_g;
-            NSMutableArray *_y;
-            NSMutableArray *_t;
+            NSMutableArray *_r; NSMutableArray *_g; NSMutableArray *_y; NSMutableArray *_t;
           }
           - (instancetype)initWithFrame:(CGRect)f {
             if ((self = [super initWithFrame:f])) {
@@ -148,28 +198,18 @@ jobs:
             return self;
           }
           - (void)setData:(NSArray*)r green:(NSArray*)g yellow:(NSArray*)y text:(NSArray*)t {
-            _r = [r mutableCopy]; _g = [g mutableCopy];
-            _y = [y mutableCopy]; _t = [t mutableCopy];
+            _r = [r mutableCopy]; _g = [g mutableCopy]; _y = [y mutableCopy]; _t = [t mutableCopy];
             [self setNeedsDisplay];
           }
           - (void)drawRect:(CGRect)rect {
             CGContextRef c = UIGraphicsGetCurrentContext();
             CGContextSetLineWidth(c, 3.0);
-            for (NSValue *v in _g) {
-              CGContextSetStrokeColorWithColor(c, UIColor.greenColor.CGColor);
-              CGContextStrokeRect(c, v.CGRectValue);
-            }
-            for (NSValue *v in _r) {
-              CGContextSetStrokeColorWithColor(c, UIColor.redColor.CGColor);
-              CGContextStrokeRect(c, v.CGRectValue);
-            }
-            for (NSValue *v in _y) {
-              CGContextSetStrokeColorWithColor(c, UIColor.yellowColor.CGColor);
-              CGContextStrokeRect(c, v.CGRectValue);
-            }
+            for (NSValue *v in _g) { CGContextSetStrokeColorWithColor(c, UIColor.greenColor.CGColor); CGContextStrokeRect(c, v.CGRectValue); }
+            for (NSValue *v in _r) { CGContextSetStrokeColorWithColor(c, UIColor.redColor.CGColor); CGContextStrokeRect(c, v.CGRectValue); }
+            for (NSValue *v in _y) { CGContextSetStrokeColorWithColor(c, UIColor.yellowColor.CGColor); CGContextStrokeRect(c, v.CGRectValue); }
             for (NSDictionary *d in _t) {
               [d[@"s"] drawAtPoint:[d[@"p"] CGPointValue]
-                    withAttributes:@{ NSFontAttributeName: [UIFont boldSystemFontOfSize:11],
+                    withAttributes:@{ NSFontAttributeName: [UIFont boldSystemFontOfSize:12],
                                       NSForegroundColorAttributeName: d[@"c"] }];
             }
           }
@@ -180,57 +220,6 @@ jobs:
           static id gPX;
           static UITextView *gTV;
           static float gEntH = 1.35f;
-
-          static uint64_t gGG = 0;
-
-          static uint64_t findGooseGame(void) {
-            if (gGG) return gGG;
-            Il2C *cls = CN("Goose", "GooseGame");
-            if (!cls) return 0;
-            uint64_t target = (uint64_t)cls;
-            vm_address_t addr = 0;
-            size_t chunk = 256 * 1024;
-            void *buf = malloc(chunk);
-            if (!buf) return 0;
-            int guard = 0;
-            while (guard++ < 20000) {
-              vm_size_t size = 0;
-              struct vm_region_basic_info_64 info;
-              mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64;
-              mach_port_t obj = MACH_PORT_NULL;
-              kern_return_t kr = vm_region_64(mach_task_self(), &addr, &size,
-                  VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &cnt, &obj);
-              if (kr != KERN_SUCCESS) break;
-              if ((info.protection & VM_PROT_WRITE) && size < (512ULL << 20) && size > 0) {
-                for (uint64_t p = addr; p + 8 <= addr + size; p += chunk) {
-                  size_t remain = (size_t)(addr + size - p);
-                  size_t len = remain < chunk ? remain : chunk;
-                  vm_size_t out = 0;
-                  if (vm_read_overwrite(mach_task_self(), p, len,
-                        (vm_address_t)buf, &out) == KERN_SUCCESS && out >= 8) {
-                    uint64_t *q = (uint64_t *)buf;
-                    for (size_t i = 0; i + 8 <= out; i += 8) {
-                      if (q[i/8] == target) {
-                        uint64_t cand = p + i;
-                        uint64_t dd = RD<uint64_t>(cand + 0x40);
-                        if (dd) {
-                          uint64_t ee = RD<uint64_t>(dd + 0x18);
-                          int32_t cc = RD<int32_t>(dd + 0x20);
-                          int32_t vv = RD<int32_t>(dd + 0x24);
-                          if (ee && cc > 0 && cc < 200 && vv >= 1) {
-                            gGG = cand; free(buf); return cand;
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-              addr += size;
-            }
-            free(buf);
-            return 0;
-          }
 
           static void DRAW(void) {
             if (!gOV) return;
@@ -260,105 +249,57 @@ jobs:
             NSMutableArray *grn = [NSMutableArray array];
             NSMutableArray *yel = [NSMutableArray array];
             NSMutableArray *txt = [NSMutableArray array];
-            int ducks = 0, geese = 0, total = 0;
+            int ducks = 0, geese = 0, neu = 0;
 
-            uint64_t gg = findGooseGame();
-            if (!gg) {
-              if (gTV) gTV.text = @"scan fail";
-              [gOV setData:red green:grn yellow:yel text:txt];
-              return;
-            }
-            uint64_t dict = RD<uint64_t>(gg + 0x40);
-            uint64_t entries = dict ? RD<uint64_t>(dict + 0x18) : 0;
-            int32_t dcount = dict ? RD<int32_t>(dict + 0x20) : 0;
+            Il2C *goCls = CN("UnityEngine", "GameObject");
+            Il2C *trCls = CN("UnityEngine", "Transform");
+            const MTD *gp2 = p_meth(trCls, "get_position", 0);
 
-            {
-              for (int i = 0; i < dcount && i < 40; i++) {
-                uint64_t ent = entries + 0x20 + (uint64_t)i * 24;
-                uint64_t pa = RD<uint64_t>(ent + 16);
-                if (!pa) continue;
-                total++;
+            for (int i = 0; i < gAN; i++) {
+              uint64_t pa = gA[i];
+              int32_t camp = RD<int32_t>(pa + 0x130);
+              int32_t blood = RD<int32_t>(pa + 0x1ac);
+              uint8_t dead = RD<uint8_t>(pa + 0x230);
+              uint64_t bd = RD<uint64_t>(pa + 0x168);
+              NSString *nm = bd ? IL2STR(RD<uint64_t>(bd + 0x18)) : @"";
 
-                int32_t camp = RD<int32_t>(pa + 0x130);
-                int32_t blood = RD<int32_t>(pa + 0x1ac);
-                uint8_t dead = RD<uint8_t>(pa + 0x230);
-                uint64_t bd = RD<uint64_t>(pa + 0x168);
-                NSString *nm = bd ? IL2STR(RD<uint64_t>(bd + 0x18)) : @"";
-
-                uint64_t go = RD<uint64_t>(pa + 0x18);
-                if (!go) continue;
-                uint64_t tr = CALL0(go, CN("UnityEngine", "GameObject"), "get_transform");
-                if (!tr) continue;
-                const MTD *gp = p_meth(CN("UnityEngine", "Transform"), "get_position", 0);
-                if (!gp) continue;
+              uint64_t go = RD<uint64_t>(pa + 0x18);
+              uint64_t tr = go ? CALL0(go, goCls, "get_transform") : 0;
+              V3 pos = {0,0,0};
+              if (tr && gp2) {
                 void *a[0] = {};
-                Il2O *b = p_invoke(gp, (void*)tr, a, NULL);
-                if (!b) continue;
-                V3 pos = {0,0,0};
-                MR((uint64_t)b + 0x10, &pos, sizeof(V3));
-
-                float dx = pos.x - camPos.x, dy = pos.y - camPos.y;
-                if (dx*dx + dy*dy < 1.0f) continue;
-
-                V2 top, bot;
-                V3 up = { pos.x, pos.y + gEntH, pos.z };
-                if (!W2S(pos, &bot, mvp, w.bounds.size)) continue;
-                if (!W2S(up, &top, mvp, w.bounds.size)) continue;
-                float h = fabsf(bot.y - top.y);
-                if (h < 8.f || h > 800.f) continue;
-                float bw = h * 0.62f;
-                CGRect rc = CGRectMake(top.x - bw/2, top.y, bw, h);
-
-                NSMutableString *label = [NSMutableString string];
-                if (nm.length) [label appendString:nm];
-                if (camp == 2) { [red addObject:[NSValue valueWithCGRect:rc]]; ducks++; [label appendString:@" 鸭"]; }
-                else if (camp == 3) { [yel addObject:[NSValue valueWithCGRect:rc]]; [label appendString:@" 中"]; }
-                else { [grn addObject:[NSValue valueWithCGRect:rc]]; geese++; }
-                if (dead) [label appendString:@"(死)"];
-                if (label.length) {
-                  [txt addObject:@{ @"s": label,
-                                    @"p": [NSValue valueWithCGPoint:CGPointMake(rc.origin.x, rc.origin.y - 13)],
-                                    @"c": (camp == 2) ? UIColor.redColor : UIColor.greenColor }];
-                }
+                Il2O *b = p_invoke(gp2, (void*)tr, a, NULL);
+                if (b) MR((uint64_t)b + 0x10, &pos, sizeof(V3));
+              } else {
+                pos = RD<V3>(pa + 0x64);
               }
+
+              float dx = pos.x - camPos.x, dy = pos.y - camPos.y;
+              if (dx*dx + dy*dy < 1.0f) continue;
+
+              V2 top, bot;
+              V3 up = { pos.x, pos.y + gEntH, pos.z };
+              if (!W2S(pos, &bot, mvp, w.bounds.size)) continue;
+              if (!W2S(up, &top, mvp, w.bounds.size)) continue;
+              float h = fabsf(bot.y - top.y);
+              if (h < 8.f || h > 800.f) continue;
+              float bw = h * 0.62f;
+              CGRect rc = CGRectMake(top.x - bw/2, top.y, bw, h);
+
+              NSMutableString *label = [NSMutableString string];
+              if (nm.length) [label appendString:nm];
+              if (camp == 2) { [red addObject:[NSValue valueWithCGRect:rc]]; ducks++; [label appendString:@" 鸭"]; }
+              else if (camp == 3) { [yel addObject:[NSValue valueWithCGRect:rc]]; neu++; [label appendString:@" 中"]; }
+              else { [grn addObject:[NSValue valueWithCGRect:rc]]; geese++; }
+              if (dead) [label appendString:@" 死"];
+
+              [txt addObject:@{ @"s": label,
+                                @"p": [NSValue valueWithCGPoint:CGPointMake(rc.origin.x, rc.origin.y - 14)],
+                                @"c": (camp == 2) ? UIColor.redColor : ((camp == 3) ? UIColor.yellowColor : UIColor.greenColor) }];
             }
-            if (total == 0) {
-              Il2C *skc = CN("Spine.Unity", "SkeletonAnimation");
-              size_t nn = 0;
-              uint64_t sa = skc ? FO(skc, &nn) : 0;
-              Il2C *objC = CN("UnityEngine", "Object");
-              Il2C *cmpC = CN("UnityEngine", "Component");
-              Il2C *trC  = CN("UnityEngine", "Transform");
-              const MTD *gp2 = p_meth(trC, "get_position", 0);
-              for (size_t i = 0; i < nn && i < 128; i++) {
-                uint64_t c = AAT(sa, i);
-                if (!c) continue;
-                NSString *nm2 = IL2STR(CALL0(c, objC, "get_name"));
-                if (!nm2.length) continue;
-                NSString *lo = nm2.lowercaseString;
-                if (![lo containsString:@"goose"] && ![lo containsString:@"duck"]) continue;
-                uint64_t tr2 = CALL0(c, cmpC, "get_transform");
-                if (!tr2 || !gp2) continue;
-                void *a2[0] = {};
-                Il2O *b2 = p_invoke(gp2, (void*)tr2, a2, NULL);
-                if (!b2) continue;
-                V3 p2 = {0,0,0};
-                MR((uint64_t)b2 + 0x10, &p2, sizeof(V3));
-                float ddx = p2.x - camPos.x, ddy = p2.y - camPos.y;
-                if (ddx*ddx + ddy*ddy < 1.0f) continue;
-                V2 t2, b3;
-                V3 u2 = { p2.x, p2.y + gEntH, p2.z };
-                if (!W2S(p2, &b3, mvp, w.bounds.size)) continue;
-                if (!W2S(u2, &t2, mvp, w.bounds.size)) continue;
-                float h2 = fabsf(b3.y - t2.y);
-                if (h2 < 8.f || h2 > 800.f) continue;
-                float bw2 = h2 * 0.62f;
-                [grn addObject:[NSValue valueWithCGRect:CGRectMake(t2.x - bw2/2, t2.y, bw2, h2)]];
-                total++;
-              }
-            }
+
             [gOV setData:red green:grn yellow:yel text:txt];
-            if (gTV) gTV.text = [NSString stringWithFormat:@"鸭=%d 鹅=%d 总=%d", ducks, geese, total];
+            if (gTV) gTV.text = [NSString stringWithFormat:@"鸭=%d 中=%d 鹅=%d 扫=%d", ducks, neu, geese, gAN];
           }
 
           @interface PX : NSObject @end
@@ -378,7 +319,7 @@ jobs:
               [w addSubview:gOV];
               [w bringSubviewToFront:gOV];
 
-              gTV = [[UITextView alloc] initWithFrame:CGRectMake(6, 20, 200, 30)];
+              gTV = [[UITextView alloc] initWithFrame:CGRectMake(6, 20, 250, 30)];
               UIFont *f = [UIFont fontWithName:@"Menlo" size:11];
               gTV.font = f ?: [UIFont boldSystemFontOfSize:11];
               gTV.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.5];
@@ -386,6 +327,11 @@ jobs:
               gTV.editable = NO;
               gTV.userInteractionEnabled = NO;
               [w addSubview:gTV];
+
+              scanActors();
+              [NSTimer scheduledTimerWithTimeInterval:4.0 repeats:YES block:^(NSTimer *tm){
+                dispatch_async(dispatch_get_global_queue(0, 0), ^{ scanActors(); });
+              }];
 
               gPX = [PX new];
               gLK = [CADisplayLink displayLinkWithTarget:gPX selector:@selector(tk)];

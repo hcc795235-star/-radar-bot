@@ -19,142 +19,120 @@ jobs:
           cat > ESP.mm <<'ESP_MM_EOF'
           #include <mach/mach.h>
           #include <dlfcn.h>
-          #include <string.h>
+          #include <math.h>
           #import <UIKit/UIKit.h>
 
           static bool MR(uint64_t a, void *b, size_t n) {
             vm_size_t g = 0;
             return a && n && vm_read_overwrite(mach_task_self(), (vm_address_t)a, n, (vm_address_t)b, &g) == KERN_SUCCESS && g == n;
           }
-          typedef void Il2D, Il2I, Il2C, Il2O, Il2T, Il2A;
+          template <class T> static T RD(uint64_t a) { T v{}; return MR(a, &v, sizeof(T)) ? v : T{}; }
+          typedef void Il2D, Il2I, Il2C, Il2O, Il2T, Il2A, MTD;
 
-          static Il2D*  (*il2cpp_domain_get)(void);
-          static Il2A** (*il2cpp_domain_get_assemblies)(Il2D*, size_t*);
-          static Il2I*  (*il2cpp_assembly_get_image)(Il2A*);
-          static Il2C*  (*il2cpp_class_from_name)(const Il2I*, const char*, const char*);
-          static Il2C*  (*il2cpp_class_get_parent)(Il2C*);
-          static const char* (*il2cpp_class_get_name)(Il2C*);
-          static const char* (*il2cpp_class_get_namespace)(Il2C*);
-          static void** (*il2cpp_class_get_fields)(Il2C*, void**);
-          static const char* (*il2cpp_field_get_name)(void*);
-          static size_t (*il2cpp_field_get_offset)(void*);
-          static Il2T*  (*il2cpp_field_get_type)(void*);
-          static const char* (*il2cpp_type_get_name)(const Il2T*);
-          static size_t (*il2cpp_image_get_class_count)(const Il2I*);
-          static Il2C*  (*il2cpp_image_get_class)(const Il2I*, size_t);
+          static Il2D*  (*p_domain_get)(void);
+          static Il2A** (*p_get_asm)(Il2D*, size_t*);
+          static Il2I*  (*p_asm_img)(Il2A*);
+          static Il2C*  (*p_cfn)(const Il2I*, const char*, const char*);
+          static const MTD* (*p_meth)(Il2C*, const char*, int);
+          static Il2O*  (*p_invoke)(const MTD*, void*, void**, void**);
+          static Il2T*  (*p_cls_type)(Il2C*);
+          static Il2O*  (*p_type_obj)(const Il2T*);
 
           static bool BIND(void) {
             void *h = dlopen(NULL, RTLD_NOW);
-          #define B(x) do{*(void**)&il2cpp_##x=dlsym(h,"il2cpp_"#x);if(!il2cpp_##x)*(void**)&il2cpp_##x=dlsym(RTLD_DEFAULT,"il2cpp_"#x);}while(0)
-            B(domain_get); B(domain_get_assemblies); B(assembly_get_image);
-            B(class_from_name); B(class_get_name); B(class_get_namespace); B(class_get_parent);
-            B(class_get_fields); B(field_get_name); B(field_get_offset);
-            B(field_get_type); B(type_get_name);
-            B(image_get_class_count); B(image_get_class);
+          #define B(x,y) do{*(void**)&y=dlsym(h,"il2cpp_"#x);if(!y)*(void**)&y=dlsym(RTLD_DEFAULT,"il2cpp_"#x);}while(0)
+            B(domain_get, p_domain_get);
+            B(domain_get_assemblies, p_get_asm);
+            B(assembly_get_image, p_asm_img);
+            B(class_from_name, p_cfn);
+            B(class_get_method_from_name, p_meth);
+            B(runtime_invoke, p_invoke);
+            B(class_get_type, p_cls_type);
+            B(type_get_object, p_type_obj);
           #undef B
-            return il2cpp_domain_get && il2cpp_class_from_name && il2cpp_class_get_fields;
+            return p_domain_get && p_cfn && p_meth && p_invoke && p_cls_type && p_type_obj;
           }
 
-          static int fcount(Il2C *k) {
-            void *it = NULL; int c = 0;
-            while (il2cpp_class_get_fields(k, &it)) { c++; if (c > 120) break; }
-            return c;
-          }
-
-          static bool hasType(Il2C *k, const char *needle) {
-            void *it = NULL; void *f;
-            while ((f = il2cpp_class_get_fields(k, &it))) {
-              Il2T *ft = il2cpp_field_get_type(f);
-              if (!ft) continue;
-              const char *tn = il2cpp_type_get_name(ft);
-              if (tn && strstr(tn, needle)) return true;
+          static Il2C* CN(const char *ns, const char *nm) {
+            Il2D *d = p_domain_get(); if (!d) return NULL;
+            size_t n = 0; Il2A **as = p_get_asm(d, &n); if (!as) return NULL;
+            for (size_t i = 0; i < n; i++) {
+              Il2I *im = p_asm_img(as[i]); if (!im) continue;
+              Il2C *k = p_cfn(im, ns, nm); if (k) return k;
             }
-            return false;
+            return NULL;
           }
+          static inline uint64_t ALEN(uint64_t a) { return RD<size_t>(a + 0x18); }
+          static inline uint64_t AAT(uint64_t a, size_t i) { return RD<uint64_t>(a + 0x20 + i * 8); }
 
-          static NSString *DUMPF(Il2C *k, int maxf) {
-            NSMutableString *s = [NSMutableString string];
-            void *iter = NULL; void *f; int n = 0;
-            while ((f = il2cpp_class_get_fields(k, &iter)) && n < maxf) {
-              const char *nm = il2cpp_field_get_name(f);
-              size_t off = il2cpp_field_get_offset(f);
-              const char *tn = "?";
-              Il2T *ft = il2cpp_field_get_type(f);
-              if (ft && il2cpp_type_get_name) tn = il2cpp_type_get_name(ft);
-              [s appendFormat:@"%.16s %s @%zx\n", nm ? nm : "?", tn ? tn : "?", off];
-              n++;
+          static uint64_t FO(Il2C *k, size_t *cnt) {
+            static const MTD *mi = NULL;
+            if (!mi) {
+              Il2C *o = CN("UnityEngine", "Object"); if (!o) return 0;
+              mi = p_meth(o, "FindObjectsOfType", 1);
+              if (!mi) mi = p_meth(o, "FindObjectsByType", 1);
             }
-            return s;
+            if (!mi || !k) return 0;
+            Il2O *ty = p_type_obj(p_cls_type(k)); if (!ty) return 0;
+            void *a[1] = { ty };
+            Il2O *r = p_invoke(mi, NULL, a, NULL); if (!r) return 0;
+            if (cnt) *cnt = ALEN((uint64_t)r);
+            return (uint64_t)r;
           }
 
-          static void sortDown(Il2C **c, int *f, int n) {
-            for (int i = 0; i < n; i++)
-              for (int j = i + 1; j < n; j++)
-                if (f[j] > f[i]) {
-                  Il2C *t = c[i]; c[i] = c[j]; c[j] = t;
-                  int x = f[i]; f[i] = f[j]; f[j] = x;
-                }
+          static NSString *IL2STR(uint64_t s) {
+            if (!s) return @"";
+            int32_t len = RD<int32_t>(s + 0x10);
+            if (len <= 0 || len > 90) return @"";
+            unichar buf[96];
+            if (!MR(s + 0x14, buf, (size_t)len * 2)) return @"";
+            return [NSString stringWithCharacters:buf length:(NSUInteger)len];
+          }
+          static uint64_t CALL0(uint64_t o, Il2C *c, const char *m) {
+            if (!c || !o) return 0;
+            const MTD *mi = p_meth(c, m, 0);
+            if (!mi) return 0;
+            void *a[0] = {};
+            return (uint64_t)p_invoke(mi, (void*)o, a, NULL);
           }
 
           static NSString *SCAN(void) {
             NSMutableString *s = [NSMutableString string];
-            Il2D *d = il2cpp_domain_get();
-            if (!d) return @"domain NULL";
+            const char *names[4] = {"SkeletonAnimation","SkeletonRenderer","SkeletonGraphic","SkeletonMecanim"};
+            Il2C *objCls = CN("UnityEngine", "Object");
+            Il2C *cmpCls = CN("UnityEngine", "Component");
+            Il2C *trCls  = CN("UnityEngine", "Transform");
 
-            NSString *pubP = @"/var/mobile/Documents/alldump.txt";
-            NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-            NSString *sandP = [doc stringByAppendingPathComponent:@"alldump.txt"];
-
-            FILE *f = fopen(pubP.UTF8String, "w");
-            BOOL pubOk = (f != NULL);
-            if (!f) f = fopen(sandP.UTF8String, "w");
-            if (!f) return @"fopen 失败";
-
-            size_t n = 0;
-            Il2A **as = il2cpp_domain_get_assemblies(d, &n);
-            size_t clsTotal = 0;
-            for (size_t i = 0; i < n; i++) {
-              Il2I *im = il2cpp_assembly_get_image(as[i]);
-              if (!im) continue;
-              size_t c = il2cpp_image_get_class_count(im);
-              clsTotal += c;
-              for (size_t j = 0; j < c; j++) {
-                Il2C *k = il2cpp_image_get_class(im, j);
-                if (!k) continue;
-                const char *nm = il2cpp_class_get_name(k);
-                const char *ns = il2cpp_class_get_namespace(k);
-                fprintf(f, "C %s.%s\n", (ns && ns[0]) ? ns : "", nm ? nm : "?");
-                if (il2cpp_class_get_parent) {
-                  Il2C *par = il2cpp_class_get_parent(k);
-                  if (par) fprintf(f, " P %s\n", il2cpp_class_get_name(par) ? il2cpp_class_get_name(par) : "?");
+            for (int t = 0; t < 4; t++) {
+              Il2C *k = CN("Spine.Unity", names[t]);
+              if (!k) { [s appendFormat:@"%s: NF\n", names[t]]; continue; }
+              size_t n = 0;
+              uint64_t arr = FO(k, &n);
+              [s appendFormat:@"%s = %zu\n", names[t], n];
+              size_t lim = n > 8 ? 8 : n;
+              for (size_t i = 0; i < lim; i++) {
+                uint64_t c = AAT(arr, i);
+                if (!c) continue;
+                uint64_t tr = CALL0(c, cmpCls, "get_transform");
+                NSString *nm = IL2STR(CALL0(c, objCls, "get_name"));
+                float v[3] = {0,0,0};
+                if (tr) {
+                  const MTD *mi = p_meth(trCls, "get_position", 0);
+                  if (mi) {
+                    void *a[0] = {};
+                    Il2O *b = p_invoke(mi, (void*)tr, a, NULL);
+                    if (b) MR((uint64_t)b + 0x10, v, 12);
+                  }
                 }
-                void *it = NULL; void *fd;
-                int fc = 0;
-                while ((fd = il2cpp_class_get_fields(k, &it))) {
-                  const char *fn = il2cpp_field_get_name(fd);
-                  size_t off = il2cpp_field_get_offset(fd);
-                  const char *tn = "?";
-                  Il2T *ft = il2cpp_field_get_type(fd);
-                  if (ft && il2cpp_type_get_name) tn = il2cpp_type_get_name(ft);
-                  fprintf(f, " F %s %s %zx\n", fn ? fn : "?", tn ? tn : "?", off);
-                  fc++;
-                  if (fc > 200) break;
-                }
+                [s appendFormat:@"  %@ (%.1f,%.1f,%.1f)\n", nm, v[0], v[1], v[2]];
               }
+              [s appendString:@"\n"];
             }
-            fclose(f);
-
-            NSDictionary *at = [[NSFileManager defaultManager] attributesOfItemAtPath:(pubOk ? pubP : sandP) error:nil];
-            unsigned long long sz = [at[NSFileSize] unsignedLongLongValue];
-            [s appendFormat:@"%s\n", pubOk ? "public:/var/mobile/Documents/alldump.txt" : "sandbox only"];
-            [s appendFormat:@"asm=%zu cls=%zu\n", n, clsTotal];
-            [s appendFormat:@"size=%llu KB\n", sz / 1024];
-            [s appendString:@"send this file to me"];
             return s;
           }
 
           __attribute__((constructor)) static void INIT(void) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)),
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
               UIWindow *w = UIApplication.sharedApplication.keyWindow
                          ?: UIApplication.sharedApplication.windows.firstObject;
@@ -163,21 +141,18 @@ jobs:
               if (!BIND()) [out appendString:@"BIND FAILED"];
               else [out appendString:SCAN()];
 
-              NSMutableString *show = [NSMutableString string];
-              [show appendString:out];
+              [out writeToFile:@"/var/mobile/Documents/spine.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
+              NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+              [out writeToFile:[doc stringByAppendingPathComponent:@"spine.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
 
-              CGFloat W = w.bounds.size.width;
-              CGFloat H = w.bounds.size.height;
-              CGFloat pw = W * 0.52f;
-              if (pw > 430) pw = 430;
-              CGFloat ph = H * 0.42f;
-              if (ph > 190) ph = 190;
-
-              UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(6, 24, pw, ph)];
-              tv.text = show;
+              CGFloat W = w.bounds.size.width, H = w.bounds.size.height;
+              CGFloat pw = W * 0.55f; if (pw > 460) pw = 460;
+              CGFloat ph = H * 0.55f; if (ph > 230) ph = 230;
+              UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(6, 22, pw, ph)];
+              tv.text = out;
               UIFont *f = [UIFont fontWithName:@"Menlo" size:8];
               tv.font = f ?: [UIFont systemFontOfSize:8];
-              tv.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.70];
+              tv.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.72];
               tv.textColor = UIColor.greenColor;
               tv.editable = NO;
               tv.userInteractionEnabled = YES;

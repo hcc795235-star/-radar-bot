@@ -17,206 +17,65 @@ jobs:
       - name: Write source
         run: |
           cat > ESP.mm <<'ESP_MM_EOF'
-          #include <mach/mach.h>
+          #include <mach-o/dyld.h>
           #include <dlfcn.h>
-          #include <math.h>
+          #include <string.h>
           #import <UIKit/UIKit.h>
 
-          static const char *NS_ENT = "Game";
-          static const char *CL_ENT = "Player";
-          static uint64_t OFF_POS = 0x38;
-          static uint64_t OFF_HP  = 0x60;
-          static float EH = 1.8f;
+          static NSString *DIAG(void) {
+            NSMutableString *s = [NSMutableString string];
+            const char *syms[] = {
+              "il2cpp_domain_get", "il2cpp_class_from_name", "il2cpp_runtime_invoke",
+              "il2cpp_init", "il2cpp_thread_attach", "il2cpp_string_new", "il2cpp_object_new",
+              "il2cpp_domain_get_assemblies", "il2cpp_assembly_get_image"
+            };
+            int ns = (int)(sizeof(syms) / sizeof(syms[0]));
 
-          static bool MR(uint64_t a, void *b, size_t n) {
-            vm_size_t g = 0;
-            return a && n && vm_read_overwrite(mach_task_self(), (vm_address_t)a, n, (vm_address_t)b, &g) == KERN_SUCCESS && g == n;
-          }
-          template <class T> static T RD(uint64_t a) { T v{}; return MR(a, &v, sizeof(T)) ? v : T{}; }
-          struct V3 { float x, y, z; };
-          struct V2 { float x, y; };
-          struct M4 { float m[16]; };
-          typedef void Il2D, Il2I, Il2C, Il2O, Il2T, Il2A, FLD, MTD;
-
-          static Il2D*  (*il2cpp_domain_get)(void);
-          static Il2A** (*il2cpp_domain_get_assemblies)(Il2D*, size_t*);
-          static Il2I*  (*il2cpp_assembly_get_image)(Il2A*);
-          static const char* (*il2cpp_image_get_name)(Il2I*);
-          static size_t (*il2cpp_image_get_class_count)(Il2I*);
-          static Il2C*  (*il2cpp_image_get_class)(Il2I*, size_t);
-          static Il2C*  (*il2cpp_class_from_name)(Il2I*, const char*, const char*);
-          static const char* (*il2cpp_class_get_name)(Il2C*);
-          static const char* (*il2cpp_class_get_namespace)(Il2C*);
-          static FLD*   (*il2cpp_class_get_field_from_name)(Il2C*, const char*);
-          static size_t (*il2cpp_field_get_offset)(FLD*);
-          static const MTD* (*il2cpp_class_get_method_from_name)(Il2C*, const char*, int);
-          static Il2O*  (*il2cpp_runtime_invoke)(const MTD*, void*, void**, void**);
-          static Il2T*  (*il2cpp_class_get_type)(Il2C*);
-          static Il2O*  (*il2cpp_type_get_object)(const Il2T*);
-
-          static bool BIND(void) {
-            void *h = dlopen(NULL, RTLD_NOW);
-          #define B(x) do { *(void**)&il2cpp_##x = dlsym(h, "il2cpp_" #x); if (!il2cpp_##x) *(void**)&il2cpp_##x = dlsym(RTLD_DEFAULT, "il2cpp_" #x); } while (0)
-            B(domain_get); B(domain_get_assemblies); B(assembly_get_image);
-            B(image_get_name); B(image_get_class_count); B(image_get_class);
-            B(class_from_name); B(class_get_name); B(class_get_namespace);
-            B(class_get_field_from_name); B(field_get_offset);
-            B(class_get_method_from_name); B(runtime_invoke);
-            B(class_get_type); B(type_get_object);
-          #undef B
-            return il2cpp_domain_get && il2cpp_class_from_name && il2cpp_runtime_invoke;
-          }
-
-          static Il2C* CNamed(const char *ns, const char *nm) {
-            Il2D *d = il2cpp_domain_get(); if (!d) return NULL;
-            size_t n = 0; Il2A **as = il2cpp_domain_get_assemblies(d, &n); if (!as) return NULL;
-            for (size_t i = 0; i < n; i++) {
-              Il2I *im = il2cpp_assembly_get_image(as[i]); if (!im) continue;
-              Il2C *k = il2cpp_class_from_name(im, ns, nm); if (k) return k;
+            [s appendString:@"== RTLD_DEFAULT ==\n"];
+            for (int i = 0; i < ns; i++) {
+              void *p = dlsym(RTLD_DEFAULT, syms[i]);
+              [s appendFormat:@"%s  %s\n", syms[i], p ? "HIT" : "-"];
             }
-            return NULL;
-          }
 
-          static inline uint64_t ALEN(uint64_t a) { return RD<size_t>(a + 0x18); }
-          static inline uint64_t AAT(uint64_t a, size_t i) { return RD<uint64_t>(a + 0x20 + i * 8); }
-
-          static uint64_t FOBJ(Il2C *k, size_t *cnt) {
-            static const MTD *mi = NULL;
-            if (!mi) {
-              Il2C *o = CNamed("UnityEngine", "Object"); if (!o) return 0;
-              mi = il2cpp_class_get_method_from_name(o, "FindObjectsOfType", 1);
-              if (!mi) mi = il2cpp_class_get_method_from_name(o, "FindObjectsByType", 1);
+            uint32_t n = _dyld_image_count();
+            [s appendFormat:@"\n== images: %u ==\n", n];
+            for (uint32_t i = 0; i < n; i++) {
+              const char *nm = _dyld_get_image_name(i);
+              if (!nm) continue;
+              const char *b = strrchr(nm, '/');
+              b = b ? b + 1 : nm;
+              void *h = dlopen(nm, RTLD_NOW);
+              int hit = 0;
+              for (int k = 0; k < ns; k++) if (h && dlsym(h, syms[k])) hit++;
+              BOOL show = (hit > 0)
+                       || strcasestr(b, "unity")
+                       || strcasestr(b, "lost")
+                       || strcasestr(b, "light")
+                       || strcasestr(b, "netease")
+                       || strcasestr(b, "messiah")
+                       || strcasestr(b, "neox")
+                       || strcasestr(b, "yidun");
+              if (show) [s appendFormat:@"%.28s hit=%d\n", b, hit];
             }
-            if (!mi || !k) return 0;
-            Il2O *ty = il2cpp_type_get_object(il2cpp_class_get_type(k)); if (!ty) return 0;
-            void *a[1] = { ty };
-            Il2O *r = il2cpp_runtime_invoke(mi, NULL, a, NULL); if (!r) return 0;
-            if (cnt) *cnt = ALEN((uint64_t)r);
-            return (uint64_t)r;
+            [s appendString:@"\n== end ==\n"];
+            return s;
           }
 
-          static void DUMP(const char *p) {
-            FILE *f = fopen(p, "w"); if (!f) return;
-            Il2D *d = il2cpp_domain_get(); size_t n = 0;
-            Il2A **as = il2cpp_domain_get_assemblies(d, &n);
-            for (size_t i = 0; i < n; i++) {
-              Il2I *im = il2cpp_assembly_get_image(as[i]);
-              size_t c = il2cpp_image_get_class_count(im);
-              for (size_t j = 0; j < c; j++) {
-                Il2C *k = il2cpp_image_get_class(im, j);
-                fprintf(f, "%s | %s.%s\n", il2cpp_image_get_name(im),
-                        il2cpp_class_get_namespace(k), il2cpp_class_get_name(k));
-              }
-            }
-            fclose(f);
-          }
-
-          static M4 MM(M4 a, M4 b) {
-            M4 r = {0};
-            for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) for (int k = 0; k < 4; k++)
-              r.m[i*4+j] += a.m[k*4+j] * b.m[i*4+k];
-            return r;
-          }
-          static M4 CMAT(uint64_t c, const char *s) {
-            const MTD *mi = il2cpp_class_get_method_from_name(CNamed("UnityEngine", "Camera"), s, 0);
-            if (!mi) return (M4){0};
-            void *a[0] = {};
-            Il2O *b = il2cpp_runtime_invoke(mi, (void*)c, a, NULL);
-            M4 r = {0}; if (b) MR((uint64_t)b + 0x10, &r, sizeof(M4));
-            return r;
-          }
-          static BOOL W2S(V3 w, V2 *o, M4 m, CGSize s) {
-            float cx = m.m[0]*w.x + m.m[4]*w.y + m.m[8]*w.z  + m.m[12];
-            float cy = m.m[1]*w.x + m.m[5]*w.y + m.m[9]*w.z  + m.m[13];
-            float cw = m.m[3]*w.x + m.m[7]*w.y + m.m[11]*w.z + m.m[15];
-            if (cw < 0.001f) return NO;
-            o->x = (cx/cw * 0.5f + 0.5f) * s.width;
-            o->y = (1.0f - (cy/cw * 0.5f + 0.5f)) * s.height;
-            return YES;
-          }
-
-          @interface ESPOV : UIView
-          @property (nonatomic, strong) NSArray<NSValue*> *bx;
-          @end
-          @implementation ESPOV
-          - (instancetype)initWithFrame:(CGRect)f {
-            if ((self = [super initWithFrame:f])) {
-              self.backgroundColor = UIColor.clearColor; self.opaque = NO;
-              self.userInteractionEnabled = NO;
-              self.layer.contentsScale = UIScreen.mainScreen.scale;
-            }
-            return self;
-          }
-          - (void)drawRect:(CGRect)r {
-            CGContextRef c = UIGraphicsGetCurrentContext();
-            CGContextSetLineWidth(c, 1.6);
-            CGContextSetStrokeColorWithColor(c, UIColor.greenColor.CGColor);
-            for (NSValue *v in self.bx) CGContextStrokeRect(c, v.CGRectValue);
-          }
-          @end
-
-          static ESPOV *gOV; static CADisplayLink *gLK; static id gPX;
-
-          static void TICK(void) {
-            if (!gOV) return;
-            UIWindow *w = UIApplication.sharedApplication.keyWindow
-                       ?: UIApplication.sharedApplication.windows.firstObject;
-            if (!w) return;
-            size_t nc = 0; uint64_t cs = FOBJ(CNamed("UnityEngine", "Camera"), &nc);
-            if (!cs || !nc) return;
-            M4 mvp = {0};
-            for (size_t i = 0; i < nc; i++) {
-              uint64_t c = AAT(cs, i); if (!c) continue;
-              mvp = MM(CMAT(c, "get_projectionMatrix"), CMAT(c, "get_worldToCameraMatrix"));
-              break;
-            }
-            Il2C *ec = CNamed(NS_ENT, CL_ENT); if (!ec) return;
-            size_t n = 0; uint64_t ar = FOBJ(ec, &n);
-            NSMutableArray *o = [NSMutableArray array];
-            for (size_t i = 0; i < n && i < 256; i++) {
-              uint64_t e = AAT(ar, i); if (!e) continue;
-              V3 p = RD<V3>(e + OFF_POS);
-              if (fabsf(p.x) > 1e6f) continue;
-              V2 h, ft; V3 tp = { p.x, p.y + EH, p.z };
-              if (!W2S(p, &ft, mvp, w.bounds.size)) continue;
-              if (!W2S(tp, &h, mvp, w.bounds.size)) continue;
-              float hh = fabsf(ft.y - h.y);
-              if (hh < 4.f || hh > 1200.f) continue;
-              float bw = hh * 0.42f;
-              [o addObject:[NSValue valueWithCGRect:CGRectMake(h.x - bw/2, h.y, bw, hh)]];
-            }
-            gOV.bx = o; [gOV setNeedsDisplay];
-          }
-
-          @interface ESPPX : NSObject @end
-          @implementation ESPPX
-          - (void)tk { TICK(); }
-          @end
-
-          __attribute__((constructor)) static void ESPINIT(void) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3*NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+          __attribute__((constructor)) static void INIT(void) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
               UIWindow *w = UIApplication.sharedApplication.keyWindow
                          ?: UIApplication.sharedApplication.windows.firstObject;
-              UIAlertController *al = [UIAlertController alertControllerWithTitle:@"ESP"
-                message:@"dylib 已加载" preferredStyle:UIAlertControllerStyleAlert];
-              [al addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-              [w.rootViewController presentViewController:al animated:YES completion:nil];
-
-              __block int t = 0;
-              [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *tm){
-                t++;
-                if (t > 60) { [tm invalidate]; return; }
-                if (!BIND()) return;
-                Il2D *d = il2cpp_domain_get(); if (!d) return;
-                [tm invalidate];
-                NSString *docv = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-                DUMP([[docv stringByAppendingPathComponent:@"il2cpp_dump.txt"] UTF8String]);
-                gOV = [[ESPOV alloc] initWithFrame:w.bounds];
-                [w addSubview:gOV]; [w bringSubviewToFront:gOV];
-                gPX = [ESPPX new];
-                gLK = [CADisplayLink displayLinkWithTarget:gPX selector:@selector(tk)];
-                [gLK addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
-              }];
+              if (!w) return;
+              UITextView *tv = [[UITextView alloc] initWithFrame:w.bounds];
+              tv.text = DIAG();
+              UIFont *f = [UIFont fontWithName:@"Menlo" size:9];
+              tv.font = f ?: [UIFont systemFontOfSize:9];
+              tv.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.82];
+              tv.textColor = UIColor.greenColor;
+              tv.editable = NO;
+              tv.scrollEnabled = YES;
+              [w addSubview:tv];
             });
           }
           ESP_MM_EOF
@@ -246,4 +105,5 @@ jobs:
           git config user.email "esp@local"
           git add ESP.dylib
           git commit -m "build: ESP.dylib" || echo "nothing"
+          git pull --rebase origin main || true
           git push

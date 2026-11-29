@@ -242,19 +242,28 @@ jobs:
                        ?: UIApplication.sharedApplication.windows.firstObject;
             if (!w) return;
 
-            // 对局检测：场上有多少 Spine 动画
             Il2C *skc = CN("Spine.Unity", "SkeletonAnimation");
             size_t nsk = 0;
             uint64_t ska = skc ? FO(skc, &nsk) : 0;
 
-            if (nsk < 3) {
+            Il2C *objC0 = CN("UnityEngine", "Object");
+            int gcount = 0;
+            for (size_t i = 0; i < nsk && i < 128; i++) {
+              uint64_t cc = AAT(ska, i);
+              if (!cc) continue;
+              NSString *n0 = IL2STR(CALL0(cc, objC0, "get_name"));
+              if (!n0.length) continue;
+              NSString *l0 = n0.lowercaseString;
+              if ([l0 containsString:@"goose"] || [l0 containsString:@"duck"]) gcount++;
+            }
+
+            if (gcount < 3) {
               if (gState != 0) { resetScan(); }
-              if (gTV) gTV.text = @"等待进入对局";
+              if (gTV) gTV.text = [NSString stringWithFormat:@"待机 (模型=%d)", gcount];
               [gOV setData:@[] green:@[] yellow:@[] text:@[]];
               return;
             }
 
-            // 进入对局：开始分片扫描
             if (gState == 0) { gState = 1; gAddr = 0; }
 
             Il2C *camCls = CN("UnityEngine", "Camera");

@@ -20,61 +20,93 @@ jobs:
           #include <mach-o/dyld.h>
           #include <dlfcn.h>
           #include <string.h>
+          #include <ctype.h>
+          #include <stdlib.h>
           #import <UIKit/UIKit.h>
 
-          static NSString *DIAG(void) {
+          typedef void Il2D, Il2I, Il2C, Il2A;
+          static Il2D*   (*il2cpp_domain_get)(void);
+          static Il2A**  (*il2cpp_domain_get_assemblies)(Il2D*, size_t*);
+          static Il2I*   (*il2cpp_assembly_get_image)(Il2A*);
+          static const char* (*il2cpp_image_get_name)(Il2I*);
+          static size_t  (*il2cpp_image_get_class_count)(const Il2I*);
+          static Il2C*   (*il2cpp_image_get_class)(const Il2I*, size_t);
+          static const char* (*il2cpp_class_get_name)(Il2C*);
+          static const char* (*il2cpp_class_get_namespace)(Il2C*);
+
+          static bool BIND(void) {
+            void *h = dlopen(NULL, RTLD_NOW);
+          #define B(x) do{*(void**)&il2cpp_##x=dlsym(h,"il2cpp_"#x);if(!il2cpp_##x)*(void**)&il2cpp_##x=dlsym(RTLD_DEFAULT,"il2cpp_"#x);}while(0)
+            B(domain_get); B(domain_get_assemblies); B(assembly_get_image);
+            B(image_get_name); B(image_get_class_count); B(image_get_class);
+            B(class_get_name); B(class_get_namespace);
+          #undef B
+            return il2cpp_domain_get && il2cpp_image_get_class_count && il2cpp_image_get_class;
+          }
+
+          static NSString *SCAN(void) {
             NSMutableString *s = [NSMutableString string];
-            const char *syms[] = {
-              "il2cpp_domain_get", "il2cpp_class_from_name", "il2cpp_runtime_invoke",
-              "il2cpp_init", "il2cpp_thread_attach", "il2cpp_string_new", "il2cpp_object_new",
-              "il2cpp_domain_get_assemblies", "il2cpp_assembly_get_image"
-            };
-            int ns = (int)(sizeof(syms) / sizeof(syms[0]));
+            const char *kw[] = {"player","avatar","character","entity","unit","hero",
+                                "role","human","soldier","pawn","actor","enemy","monster"};
+            int nk = (int)(sizeof(kw)/sizeof(kw[0]));
 
-            [s appendString:@"== RTLD_DEFAULT ==\n"];
-            for (int i = 0; i < ns; i++) {
-              void *p = dlsym(RTLD_DEFAULT, syms[i]);
-              [s appendFormat:@"%s  %s\n", syms[i], p ? "HIT" : "-"];
-            }
+            Il2D *d = il2cpp_domain_get();
+            if (!d) return @"domain = NULL";
+            size_t n = 0;
+            Il2A **as = il2cpp_domain_get_assemblies(d, &n);
+            if (!as) return @"assemblies = NULL";
 
-            uint32_t n = _dyld_image_count();
-            [s appendFormat:@"\n== images: %u ==\n", n];
-            for (uint32_t i = 0; i < n; i++) {
-              const char *nm = _dyld_get_image_name(i);
-              if (!nm) continue;
-              const char *b = strrchr(nm, '/');
-              b = b ? b + 1 : nm;
-              void *h = dlopen(nm, RTLD_NOW);
-              int hit = 0;
-              for (int k = 0; k < ns; k++) if (h && dlsym(h, syms[k])) hit++;
-              BOOL show = (hit > 0)
-                       || strcasestr(b, "unity")
-                       || strcasestr(b, "lost")
-                       || strcasestr(b, "light")
-                       || strcasestr(b, "netease")
-                       || strcasestr(b, "messiah")
-                       || strcasestr(b, "neox")
-                       || strcasestr(b, "yidun");
-              if (show) [s appendFormat:@"%.28s hit=%d\n", b, hit];
+            [s appendFormat:@"asm=%zu\n", n];
+            int shown = 0;
+            for (size_t i = 0; i < n; i++) {
+              Il2I *im = il2cpp_assembly_get_image(as[i]);
+              if (!im) continue;
+              size_t c = il2cpp_image_get_class_count(im);
+              for (size_t j = 0; j < c; j++) {
+                Il2C *k = il2cpp_image_get_class(im, j);
+                if (!k) continue;
+                const char *cn = il2cpp_class_get_name(k);
+                if (!cn) continue;
+                char low[160]; int t = 0;
+                for (const char *p = cn; *p && t < 159; p++) low[t++] = (char)tolower((unsigned char)*p);
+                low[t] = 0;
+                for (int x = 0; x < nk; x++) {
+                  if (strstr(low, kw[x])) {
+                    const char *ns = il2cpp_class_get_namespace(k);
+                    [s appendFormat:@"%s.%s\n", (ns && ns[0]) ? ns : "-", cn];
+                    shown++;
+                    break;
+                  }
+                }
+                if (shown >= 120) break;
+              }
+              if (shown >= 120) break;
             }
-            [s appendString:@"\n== end ==\n"];
+            [s appendFormat:@"\n== %d hits ==\n", shown];
             return s;
           }
 
           __attribute__((constructor)) static void INIT(void) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)),
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
               UIWindow *w = UIApplication.sharedApplication.keyWindow
                          ?: UIApplication.sharedApplication.windows.firstObject;
               if (!w) return;
+              NSMutableString *out = [NSMutableString string];
+              if (!BIND()) [out appendString:@"BIND FAILED\n"];
+              else [out appendString:SCAN()];
+
+              NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+              [out writeToFile:[doc stringByAppendingPathComponent:@"class_scan.txt"]
+                    atomically:YES encoding:NSUTF8StringEncoding error:nil];
+
               UITextView *tv = [[UITextView alloc] initWithFrame:w.bounds];
-              tv.text = DIAG();
+              tv.text = out;
               UIFont *f = [UIFont fontWithName:@"Menlo" size:9];
               tv.font = f ?: [UIFont systemFontOfSize:9];
-              tv.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.82];
+              tv.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.85];
               tv.textColor = UIColor.greenColor;
               tv.editable = NO;
-              tv.scrollEnabled = YES;
               [w addSubview:tv];
             });
           }

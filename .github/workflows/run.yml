@@ -212,8 +212,15 @@ jobs:
                     for (size_t i = 0; i + 8 <= out; i += 8) {
                       if (q[i/8] == target) {
                         uint64_t cand = p + i;
-                        uint64_t dict = RD<uint64_t>(cand + 0x40);
-                        if (dict) { gGG = cand; free(buf); return cand; }
+                        uint64_t dd = RD<uint64_t>(cand + 0x40);
+                        if (dd) {
+                          uint64_t ee = RD<uint64_t>(dd + 0x18);
+                          int32_t cc = RD<int32_t>(dd + 0x20);
+                          int32_t vv = RD<int32_t>(dd + 0x24);
+                          if (ee && cc > 0 && cc < 200 && vv >= 1) {
+                            gGG = cand; free(buf); return cand;
+                          }
+                        }
                       }
                     }
                   }

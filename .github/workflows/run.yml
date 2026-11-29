@@ -154,7 +154,7 @@ jobs:
           }
           - (void)drawRect:(CGRect)rect {
             CGContextRef c = UIGraphicsGetCurrentContext();
-            CGContextSetLineWidth(c, 2.2);
+            CGContextSetLineWidth(c, 3.0);
             for (NSValue *v in _g) {
               CGContextSetStrokeColorWithColor(c, UIColor.greenColor.CGColor);
               CGContextStrokeRect(c, v.CGRectValue);
@@ -181,6 +181,50 @@ jobs:
           static UITextView *gTV;
           static float gEntH = 1.35f;
 
+          static uint64_t gGG = 0;
+
+          static uint64_t findGooseGame(void) {
+            if (gGG) return gGG;
+            Il2C *cls = CN("Goose", "GooseGame");
+            if (!cls) return 0;
+            uint64_t target = (uint64_t)cls;
+            vm_address_t addr = 0;
+            size_t chunk = 256 * 1024;
+            void *buf = malloc(chunk);
+            if (!buf) return 0;
+            int guard = 0;
+            while (guard++ < 20000) {
+              vm_size_t size = 0;
+              struct vm_region_basic_info_64 info;
+              mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64;
+              mach_port_t obj = MACH_PORT_NULL;
+              kern_return_t kr = vm_region_64(mach_task_self(), &addr, &size,
+                  VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &cnt, &obj);
+              if (kr != KERN_SUCCESS) break;
+              if ((info.protection & VM_PROT_WRITE) && size < (512ULL << 20) && size > 0) {
+                for (uint64_t p = addr; p + 8 <= addr + size; p += chunk) {
+                  size_t remain = (size_t)(addr + size - p);
+                  size_t len = remain < chunk ? remain : chunk;
+                  vm_size_t out = 0;
+                  if (vm_read_overwrite(mach_task_self(), p, len,
+                        (vm_address_t)buf, &out) == KERN_SUCCESS && out >= 8) {
+                    uint64_t *q = (uint64_t *)buf;
+                    for (size_t i = 0; i + 8 <= out; i += 8) {
+                      if (q[i/8] == target) {
+                        uint64_t cand = p + i;
+                        uint64_t dict = RD<uint64_t>(cand + 0x40);
+                        if (dict) { gGG = cand; free(buf); return cand; }
+                      }
+                    }
+                  }
+                }
+              }
+              addr += size;
+            }
+            free(buf);
+            return 0;
+          }
+
           static void DRAW(void) {
             if (!gOV) return;
             UIWindow *w = UIApplication.sharedApplication.keyWindow
@@ -205,32 +249,26 @@ jobs:
                 if (b) MR((uint64_t)b + 0x10, &camPos, sizeof(V3)); }
             }
 
-            Il2C *rspC = CN("", "RoleStatusProfiler");
-            size_t nr = 0;
-            uint64_t ra = rspC ? FO(rspC, &nr) : 0;
             NSMutableArray *red = [NSMutableArray array];
             NSMutableArray *grn = [NSMutableArray array];
             NSMutableArray *yel = [NSMutableArray array];
             NSMutableArray *txt = [NSMutableArray array];
             int ducks = 0, geese = 0, total = 0;
 
-            if (!ra || !nr) {
-              if (gTV) gTV.text = @"no profiler";
+            uint64_t gg = findGooseGame();
+            if (!gg) {
+              if (gTV) gTV.text = @"scan fail";
               [gOV setData:red green:grn yellow:yel text:txt];
               return;
             }
+            uint64_t dict = RD<uint64_t>(gg + 0x40);
+            uint64_t entries = dict ? RD<uint64_t>(dict + 0x18) : 0;
+            int32_t dcount = dict ? RD<int32_t>(dict + 0x20) : 0;
 
-            for (size_t p = 0; p < nr && p < 4; p++) {
-              uint64_t rsp = AAT(ra, p);
-              if (!rsp) continue;
-              uint64_t list = RD<uint64_t>(rsp + 0x38);
-              if (!list) continue;
-              uint64_t items = RD<uint64_t>(list + 0x10);
-              int32_t size = RD<int32_t>(list + 0x18);
-              if (!items || size <= 0) continue;
-
-              for (int i = 0; i < size && i < 40; i++) {
-                uint64_t pa = RD<uint64_t>(items + 0x20 + i * 8);
+            {
+              for (int i = 0; i < dcount && i < 40; i++) {
+                uint64_t ent = entries + 0x20 + (uint64_t)i * 24;
+                uint64_t pa = RD<uint64_t>(ent + 16);
                 if (!pa) continue;
                 total++;
 
@@ -275,6 +313,41 @@ jobs:
                                     @"p": [NSValue valueWithCGPoint:CGPointMake(rc.origin.x, rc.origin.y - 13)],
                                     @"c": (camp == 2) ? UIColor.redColor : UIColor.greenColor }];
                 }
+              }
+            }
+            if (total == 0) {
+              Il2C *skc = CN("Spine.Unity", "SkeletonAnimation");
+              size_t nn = 0;
+              uint64_t sa = skc ? FO(skc, &nn) : 0;
+              Il2C *objC = CN("UnityEngine", "Object");
+              Il2C *cmpC = CN("UnityEngine", "Component");
+              Il2C *trC  = CN("UnityEngine", "Transform");
+              const MTD *gp2 = p_meth(trC, "get_position", 0);
+              for (size_t i = 0; i < nn && i < 128; i++) {
+                uint64_t c = AAT(sa, i);
+                if (!c) continue;
+                NSString *nm2 = IL2STR(CALL0(c, objC, "get_name"));
+                if (!nm2.length) continue;
+                NSString *lo = nm2.lowercaseString;
+                if (![lo containsString:@"goose"] && ![lo containsString:@"duck"]) continue;
+                uint64_t tr2 = CALL0(c, cmpC, "get_transform");
+                if (!tr2 || !gp2) continue;
+                void *a2[0] = {};
+                Il2O *b2 = p_invoke(gp2, (void*)tr2, a2, NULL);
+                if (!b2) continue;
+                V3 p2 = {0,0,0};
+                MR((uint64_t)b2 + 0x10, &p2, sizeof(V3));
+                float ddx = p2.x - camPos.x, ddy = p2.y - camPos.y;
+                if (ddx*ddx + ddy*ddy < 1.0f) continue;
+                V2 t2, b3;
+                V3 u2 = { p2.x, p2.y + gEntH, p2.z };
+                if (!W2S(p2, &b3, mvp, w.bounds.size)) continue;
+                if (!W2S(u2, &t2, mvp, w.bounds.size)) continue;
+                float h2 = fabsf(b3.y - t2.y);
+                if (h2 < 8.f || h2 > 800.f) continue;
+                float bw2 = h2 * 0.62f;
+                [grn addObject:[NSValue valueWithCGRect:CGRectMake(t2.x - bw2/2, t2.y, bw2, h2)]];
+                total++;
               }
             }
             [gOV setData:red green:grn yellow:yel text:txt];

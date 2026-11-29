@@ -32,6 +32,7 @@ jobs:
           static Il2A** (*il2cpp_domain_get_assemblies)(Il2D*, size_t*);
           static Il2I*  (*il2cpp_assembly_get_image)(Il2A*);
           static Il2C*  (*il2cpp_class_from_name)(const Il2I*, const char*, const char*);
+          static Il2C*  (*il2cpp_class_get_parent)(Il2C*);
           static const char* (*il2cpp_class_get_name)(Il2C*);
           static const char* (*il2cpp_class_get_namespace)(Il2C*);
           static void** (*il2cpp_class_get_fields)(Il2C*, void**);
@@ -46,7 +47,7 @@ jobs:
             void *h = dlopen(NULL, RTLD_NOW);
           #define B(x) do{*(void**)&il2cpp_##x=dlsym(h,"il2cpp_"#x);if(!il2cpp_##x)*(void**)&il2cpp_##x=dlsym(RTLD_DEFAULT,"il2cpp_"#x);}while(0)
             B(domain_get); B(domain_get_assemblies); B(assembly_get_image);
-            B(class_from_name); B(class_get_name); B(class_get_namespace);
+            B(class_from_name); B(class_get_name); B(class_get_namespace); B(class_get_parent);
             B(class_get_fields); B(field_get_name); B(field_get_offset);
             B(field_get_type); B(type_get_name);
             B(image_get_class_count); B(image_get_class);
@@ -99,55 +100,56 @@ jobs:
             NSMutableString *s = [NSMutableString string];
             Il2D *d = il2cpp_domain_get();
             if (!d) return @"domain NULL";
+
+            NSString *pubP = @"/var/mobile/Documents/alldump.txt";
+            NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+            NSString *sandP = [doc stringByAppendingPathComponent:@"alldump.txt"];
+
+            FILE *f = fopen(pubP.UTF8String, "w");
+            BOOL pubOk = (f != NULL);
+            if (!f) f = fopen(sandP.UTF8String, "w");
+            if (!f) return @"fopen 失败";
+
             size_t n = 0;
             Il2A **as = il2cpp_domain_get_assemblies(d, &n);
-            if (!as) return @"asm NULL";
-
-            Il2C *zc[80]; int zf[80]; int zn = 0; int ztot = 0;
-            Il2C *rc[10]; int rf[10]; int rn = 0;
-
+            size_t clsTotal = 0;
             for (size_t i = 0; i < n; i++) {
               Il2I *im = il2cpp_assembly_get_image(as[i]);
               if (!im) continue;
               size_t c = il2cpp_image_get_class_count(im);
+              clsTotal += c;
               for (size_t j = 0; j < c; j++) {
                 Il2C *k = il2cpp_image_get_class(im, j);
                 if (!k) continue;
                 const char *nm = il2cpp_class_get_name(k);
-                if (!nm) continue;
                 const char *ns = il2cpp_class_get_namespace(k);
-                bool inZf = (strncmp(nm, "Zf", 2) == 0);
-                if (!inZf && !(ns && strncmp(ns, "Zf", 2) == 0)) continue;
-                int fc = fcount(k);
-                ztot++;
-                if (zn < 80) { zc[zn] = k; zf[zn] = fc; zn++; }
-                if ((strncmp(nm, "Zf.Asset.Role", 13) == 0 ||
-                     (ns && strncmp(ns, "Zf.Asset.Role", 13) == 0)) && rn < 10) {
-                  rc[rn] = k; rf[rn] = fc; rn++;
+                fprintf(f, "C %s.%s\n", (ns && ns[0]) ? ns : "", nm ? nm : "?");
+                if (il2cpp_class_get_parent) {
+                  Il2C *par = il2cpp_class_get_parent(k);
+                  if (par) fprintf(f, " P %s\n", il2cpp_class_get_name(par) ? il2cpp_class_get_name(par) : "?");
+                }
+                void *it = NULL; void *fd;
+                int fc = 0;
+                while ((fd = il2cpp_class_get_fields(k, &it))) {
+                  const char *fn = il2cpp_field_get_name(fd);
+                  size_t off = il2cpp_field_get_offset(fd);
+                  const char *tn = "?";
+                  Il2T *ft = il2cpp_field_get_type(fd);
+                  if (ft && il2cpp_type_get_name) tn = il2cpp_type_get_name(ft);
+                  fprintf(f, " F %s %s %zx\n", fn ? fn : "?", tn ? tn : "?", off);
+                  fc++;
+                  if (fc > 200) break;
                 }
               }
             }
-            sortDown(zc, zf, zn);
-            sortDown(rc, rf, rn);
+            fclose(f);
 
-            [s appendFormat:@"Zf classes=%d (显示前80中字段最多)\n\n", ztot];
-            int show = zn > 26 ? 26 : zn;
-            for (int i = 0; i < show; i++) {
-              const char *nm = il2cpp_class_get_name(zc[i]);
-              const char *ns = il2cpp_class_get_namespace(zc[i]);
-              const char *v3 = hasType(zc[i], "Vector3") ? "V" : " ";
-              const char *st = hasType(zc[i], "String") ? "S" : " ";
-              [s appendFormat:@"%s%s %s%s f=%d\n", v3, st,
-                 (ns && ns[0]) ? ns : "", nm, zf[i]];
-            }
-            [s appendString:@"\n(Zf.Asset.Role 详情)\n"];
-            int rs = rn > 3 ? 3 : rn;
-            for (int i = 0; i < rs; i++) {
-              [s appendFormat:@"=== %s f=%d ===\n",
-                 il2cpp_class_get_name(rc[i]), rf[i]];
-              [s appendString:DUMPF(rc[i], 12)];
-              [s appendString:@"\n"];
-            }
+            NSDictionary *at = [[NSFileManager defaultManager] attributesOfItemAtPath:(pubOk ? pubP : sandP) error:nil];
+            unsigned long long sz = [at[NSFileSize] unsignedLongLongValue];
+            [s appendFormat:@"%s\n", pubOk ? "public:/var/mobile/Documents/alldump.txt" : "sandbox only"];
+            [s appendFormat:@"asm=%zu cls=%zu\n", n, clsTotal];
+            [s appendFormat:@"size=%llu KB\n", sz / 1024];
+            [s appendString:@"send this file to me"];
             return s;
           }
 
@@ -160,13 +162,6 @@ jobs:
               NSMutableString *out = [NSMutableString string];
               if (!BIND()) [out appendString:@"BIND FAILED"];
               else [out appendString:SCAN()];
-
-              NSError *e1 = nil;
-              BOOL okPub = [out writeToFile:@"/var/mobile/Documents/zf_scan.txt"
-                                    atomically:YES encoding:NSUTF8StringEncoding error:&e1];
-              NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-              NSString *sandPath = [doc stringByAppendingPathComponent:@"zf_scan.txt"];
-              [out writeToFile:sandPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
 
               NSMutableString *show = [NSMutableString string];
               [show appendFormat:@"%@\n", okPub ? @"/var/mobile/Documents/zf_scan.txt"

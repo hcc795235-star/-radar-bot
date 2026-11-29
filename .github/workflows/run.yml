@@ -75,5 +75,174 @@ jobs:
               Il2C *k = il2cpp_class_from_name(im, ns, nm); if (k) return k;
             }
             return NULL;
+          }
+
+          static inline uint64_t ALEN(uint64_t a) { return RD<size_t>(a + 0x18); }
+          static inline uint64_t AAT(uint64_t a, size_t i) { return RD<uint64_t>(a + 0x20 + i * 8); }
+
+          static uint64_t FOBJ(Il2C *k, size_t *cnt) {
+            static const MTD *mi = NULL;
+            if (!mi) {
+              Il2C *o = CNamed("UnityEngine", "Object"); if (!o) return 0;
+              mi = il2cpp_class_get_method_from_name(o, "FindObjectsOfType", 1);
+              if (!mi) mi = il2cpp_class_get_method_from_name(o, "FindObjectsByType", 1);
             }
-          
+            if (!mi || !k) return 0;
+            Il2O *ty = il2cpp_type_get_object(il2cpp_class_get_type(k)); if (!ty) return 0;
+            void *a[1] = { ty };
+            Il2O *r = il2cpp_runtime_invoke(mi, NULL, a, NULL); if (!r) return 0;
+            if (cnt) *cnt = ALEN((uint64_t)r);
+            return (uint64_t)r;
+          }
+
+          static void DUMP(const char *p) {
+            FILE *f = fopen(p, "w"); if (!f) return;
+            Il2D *d = il2cpp_domain_get(); size_t n = 0;
+            Il2A **as = il2cpp_domain_get_assemblies(d, &n);
+            for (size_t i = 0; i < n; i++) {
+              Il2I *im = il2cpp_assembly_get_image(as[i]);
+              size_t c = il2cpp_image_get_class_count(im);
+              for (size_t j = 0; j < c; j++) {
+                Il2C *k = il2cpp_image_get_class(im, j);
+                fprintf(f, "%s | %s.%s\n", il2cpp_image_get_name(im),
+                        il2cpp_class_get_namespace(k), il2cpp_class_get_name(k));
+              }
+            }
+            fclose(f);
+          }
+
+          static M4 MM(M4 a, M4 b) {
+            M4 r = {0};
+            for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) for (int k = 0; k < 4; k++)
+              r.m[i*4+j] += a.m[k*4+j] * b.m[i*4+k];
+            return r;
+          }
+          static M4 CMAT(uint64_t c, const char *s) {
+            const MTD *mi = il2cpp_class_get_method_from_name(CNamed("UnityEngine", "Camera"), s, 0);
+            if (!mi) return (M4){0};
+            void *a[0] = {};
+            Il2O *b = il2cpp_runtime_invoke(mi, (void*)c, a, NULL);
+            M4 r = {0}; if (b) MR((uint64_t)b + 0x10, &r, sizeof(M4));
+            return r;
+          }
+          static BOOL W2S(V3 w, V2 *o, M4 m, CGSize s) {
+            float cx = m.m[0]*w.x + m.m[4]*w.y + m.m[8]*w.z  + m.m[12];
+            float cy = m.m[1]*w.x + m.m[5]*w.y + m.m[9]*w.z  + m.m[13];
+            float cw = m.m[3]*w.x + m.m[7]*w.y + m.m[11]*w.z + m.m[15];
+            if (cw < 0.001f) return NO;
+            o->x = (cx/cw * 0.5f + 0.5f) * s.width;
+            o->y = (1.0f - (cy/cw * 0.5f + 0.5f)) * s.height;
+            return YES;
+          }
+
+          @interface ESPOV : UIView
+          @property (nonatomic, strong) NSArray<NSValue*> *bx;
+          @end
+          @implementation ESPOV
+          - (instancetype)initWithFrame:(CGRect)f {
+            if ((self = [super initWithFrame:f])) {
+              self.backgroundColor = UIColor.clearColor; self.opaque = NO;
+              self.userInteractionEnabled = NO;
+              self.layer.contentsScale = UIScreen.mainScreen.scale;
+            }
+            return self;
+          }
+          - (void)drawRect:(CGRect)r {
+            CGContextRef c = UIGraphicsGetCurrentContext();
+            CGContextSetLineWidth(c, 1.6);
+            CGContextSetStrokeColorWithColor(c, UIColor.greenColor.CGColor);
+            for (NSValue *v in self.bx) CGContextStrokeRect(c, v.CGRectValue);
+          }
+          @end
+
+          static ESPOV *gOV; static CADisplayLink *gLK; static id gPX;
+
+          static void TICK(void) {
+            if (!gOV) return;
+            UIWindow *w = UIApplication.sharedApplication.keyWindow
+                       ?: UIApplication.sharedApplication.windows.firstObject;
+            if (!w) return;
+            size_t nc = 0; uint64_t cs = FOBJ(CNamed("UnityEngine", "Camera"), &nc);
+            if (!cs || !nc) return;
+            M4 mvp = {0};
+            for (size_t i = 0; i < nc; i++) {
+              uint64_t c = AAT(cs, i); if (!c) continue;
+              mvp = MM(CMAT(c, "get_projectionMatrix"), CMAT(c, "get_worldToCameraMatrix"));
+              break;
+            }
+            Il2C *ec = CNamed(NS_ENT, CL_ENT); if (!ec) return;
+            size_t n = 0; uint64_t ar = FOBJ(ec, &n);
+            NSMutableArray *o = [NSMutableArray array];
+            for (size_t i = 0; i < n && i < 256; i++) {
+              uint64_t e = AAT(ar, i); if (!e) continue;
+              V3 p = RD<V3>(e + OFF_POS);
+              if (fabsf(p.x) > 1e6f) continue;
+              V2 h, ft; V3 tp = { p.x, p.y + EH, p.z };
+              if (!W2S(p, &ft, mvp, w.bounds.size)) continue;
+              if (!W2S(tp, &h, mvp, w.bounds.size)) continue;
+              float hh = fabsf(ft.y - h.y);
+              if (hh < 4.f || hh > 1200.f) continue;
+              float bw = hh * 0.42f;
+              [o addObject:[NSValue valueWithCGRect:CGRectMake(h.x - bw/2, h.y, bw, hh)]];
+            }
+            gOV.bx = o; [gOV setNeedsDisplay];
+          }
+
+          @interface ESPPX : NSObject @end
+          @implementation ESPPX
+          - (void)tk { TICK(); }
+          @end
+
+          __attribute__((constructor)) static void ESPINIT(void) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3*NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+              UIWindow *w = UIApplication.sharedApplication.keyWindow
+                         ?: UIApplication.sharedApplication.windows.firstObject;
+              UIAlertController *al = [UIAlertController alertControllerWithTitle:@"ESP"
+                message:@"dylib 已加载" preferredStyle:UIAlertControllerStyleAlert];
+              [al addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+              [w.rootViewController presentViewController:al animated:YES completion:nil];
+
+              __block int t = 0;
+              [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *tm){
+                t++;
+                if (t > 60) { [tm invalidate]; return; }
+                if (!BIND()) return;
+                Il2D *d = il2cpp_domain_get(); if (!d) return;
+                [tm invalidate];
+                NSString *docv = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+                DUMP([[docv stringByAppendingPathComponent:@"il2cpp_dump.txt"] UTF8String]);
+                gOV = [[ESPOV alloc] initWithFrame:w.bounds];
+                [w addSubview:gOV]; [w bringSubviewToFront:gOV];
+                gPX = [ESPPX new];
+                gLK = [CADisplayLink displayLinkWithTarget:gPX selector:@selector(tk)];
+                [gLK addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+              }];
+            });
+          }
+          ESP_MM_EOF
+          wc -l ESP.mm
+
+      - name: Compile
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun -sdk iphoneos clang -arch arm64 -dynamiclib -isysroot "$SDK" \
+            -miphoneos-version-min=15.0 -fobjc-arc -std=c++17 -O2 \
+            -framework UIKit -framework Foundation -framework QuartzCore \
+            -install_name @executable_path/Frameworks/ESP.dylib \
+            -o ESP.dylib ESP.mm
+          codesign -s - --force ESP.dylib
+          file ESP.dylib && ls -lh ESP.dylib
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ESP.dylib
+          path: ESP.dylib
+
+      - name: Commit back
+        run: |
+          git config user.name "esp-bot"
+          git config user.email "esp@local"
+          git add ESP.dylib
+          git commit -m "build: ESP.dylib" || echo "nothing"
+          git push

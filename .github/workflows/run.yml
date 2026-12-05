@@ -22,17 +22,52 @@ jobs:
           #import <UIKit/UIKit.h>
 
           static void *gL = NULL;
-          static int (*orig_gettop)(void *) = NULL;
+          static void *(*p_hook)(void *, void *, void **) = NULL;
 
+          static int (*o_gettop)(void *) = NULL;
           static int my_gettop(void *L) {
             if (!gL && L) gL = L;
-            return orig_gettop ? orig_gettop(L) : 0;
+            return o_gettop ? o_gettop(L) : 0;
           }
-
-          static void *(*p_hook)(void *, void *, void **) = NULL;
+          static void (*o_settop)(void *, int) = NULL;
+          static void my_settop(void *L, int i) {
+            if (!gL && L) gL = L;
+            if (o_settop) o_settop(L, i);
+          }
+          static int (*o_type)(void *, int) = NULL;
+          static int my_type(void *L, int i) {
+            if (!gL && L) gL = L;
+            return o_type ? o_type(L, i) : 0;
+          }
+          static void (*o_pushnum)(void *, double) = NULL;
+          static void my_pushnum(void *L, double d) {
+            if (!gL && L) gL = L;
+            if (o_pushnum) o_pushnum(L, d);
+          }
+          static void (*o_pushstr)(void *, const char *) = NULL;
+          static void my_pushstr(void *L, const char *s2) {
+            if (!gL && L) gL = L;
+            if (o_pushstr) o_pushstr(L, s2);
+          }
+          static int (*o_pcall)(void *, int, int, int) = NULL;
+          static int my_pcall(void *L, int a, int b, int c) {
+            if (!gL && L) gL = L;
+            return o_pcall ? o_pcall(L, a, b, c) : 0;
+          }
+          static void (*o_getfield)(void *, int, const char *) = NULL;
+          static void my_getfield(void *L, int i, const char *k) {
+            if (!gL && L) gL = L;
+            if (o_getfield) o_getfield(L, i, k);
+          }
+          static int (*o_gc)(void *, int, int) = NULL;
+          static int my_gc(void *L, int w, int d) {
+            if (!gL && L) gL = L;
+            return o_gc ? o_gc(L, w, d) : 0;
+          }
 
           static UITextView *gTV;
           static int gDone = 0;
+          static int gHookN = 0;
           static int gState = 0;
 
           static NSString *findLua(void) {
@@ -85,16 +120,32 @@ jobs:
               if (!w) return;
 
               void *h = dlopen(NULL, RTLD_NOW);
-              void *sym = dlsym(h, "lua_gettop");
-              if (!sym) sym = dlsym(RTLD_DEFAULT, "lua_gettop");
               *(void**)&p_hook = dlsym(RTLD_DEFAULT, "MSHookFunction");
               if (!p_hook) *(void**)&p_hook = dlsym(h, "MSHookFunction");
 
-              if (sym && p_hook) {
-                p_hook(sym, (void *)my_gettop, (void **)&orig_gettop);
+              int hooked = 0;
+              if (p_hook) {
+                struct { const char *n; void *hook; void **orig; } T[] = {
+                  {"lua_gettop",     (void*)my_gettop,   (void**)&o_gettop},
+                  {"lua_settop",     (void*)my_settop,   (void**)&o_settop},
+                  {"lua_type",       (void*)my_type,     (void**)&o_type},
+                  {"lua_pushnumber", (void*)my_pushnum,  (void**)&o_pushnum},
+                  {"lua_pushstring", (void*)my_pushstr,  (void**)&o_pushstr},
+                  {"lua_pcall",      (void*)my_pcall,    (void**)&o_pcall},
+                  {"lua_getfield",   (void*)my_getfield, (void**)&o_getfield},
+                  {"lua_gc",         (void*)my_gc,       (void**)&o_gc},
+                };
+                for (int i = 0; i < 8; i++) {
+                  void *sym = dlsym(h, T[i].n);
+                  if (!sym) sym = dlsym(RTLD_DEFAULT, T[i].n);
+                  if (!sym) continue;
+                  p_hook(sym, T[i].hook, T[i].orig);
+                  hooked++;
+                }
                 gState = 0;
+                gHookN = hooked;
               } else {
-                gState = sym ? 6 : 7;
+                gState = 7;
               }
 
               gTV = [[UITextView alloc] initWithFrame:CGRectMake(6, 18, 260, 44)];
@@ -109,7 +160,7 @@ jobs:
               [NSTimer scheduledTimerWithTimeInterval:3.0 repeats:YES block:^(NSTimer *tm){
                 tryRun();
                 if (gTV) {
-                  if (gState == 0) gTV.text = gL ? @"L 已捕获" : @"等 L";
+                  if (gState == 0) gTV.text = gL ? @"L 已捕获" : [NSString stringWithFormat:@"hook=%d 等L", gHookN];
                   else if (gState == 1) gTV.text = @"等 lua 调用";
                   else if (gState == 2) gTV.text = @"缺 loadstring";
                   else if (gState == 3) gTV.text = @"加载失败";

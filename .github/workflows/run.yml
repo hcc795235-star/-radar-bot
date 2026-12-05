@@ -68,6 +68,7 @@ jobs:
           static UITextView *gTV;
           static int gDone = 0;
           static int gHookN = 0;
+          static char gWhere[220] = {0};
           static int gState = 0;
 
           static NSString *findLua(void) {
@@ -139,6 +140,15 @@ jobs:
                   void *sym = dlsym(h, T[i].n);
                   if (!sym) sym = dlsym(RTLD_DEFAULT, T[i].n);
                   if (!sym) continue;
+                  Dl_info di; const char *libn = "?";
+                  if (dladdr(sym, &di) && di.dli_fname) {
+                    const char *b = strrchr(di.dli_fname, '/');
+                    libn = b ? b + 1 : di.dli_fname;
+                  }
+                  if (i < 3) {
+                    size_t cur = strlen(gWhere);
+                    snprintf(gWhere + cur, sizeof(gWhere) - cur, "%s:%s ", T[i].n, libn);
+                  }
                   p_hook(sym, T[i].hook, T[i].orig);
                   hooked++;
                 }
@@ -148,9 +158,9 @@ jobs:
                 gState = 7;
               }
 
-              gTV = [[UITextView alloc] initWithFrame:CGRectMake(6, 18, 260, 44)];
-              UIFont *f = [UIFont fontWithName:@"Menlo" size:9];
-              gTV.font = f ?: [UIFont systemFontOfSize:9];
+              gTV = [[UITextView alloc] initWithFrame:CGRectMake(6, 16, 340, 56)];
+              UIFont *f = [UIFont fontWithName:@"Menlo" size:8];
+              gTV.font = f ?: [UIFont systemFontOfSize:8];
               gTV.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.55];
               gTV.textColor = UIColor.greenColor;
               gTV.editable = NO;
@@ -160,7 +170,9 @@ jobs:
               [NSTimer scheduledTimerWithTimeInterval:3.0 repeats:YES block:^(NSTimer *tm){
                 tryRun();
                 if (gTV) {
-                  if (gState == 0) gTV.text = gL ? @"L 已捕获" : [NSString stringWithFormat:@"hook=%d 等L", gHookN];
+                  if (gL && !gDone) gTV.text = @"L 已捕获";
+                  else if (gL && gDone) gTV.text = @"dump 完成";
+                  else if (gState == 0) gTV.text = [NSString stringWithFormat:@"v6 h=%d %s", gHookN, gWhere];
                   else if (gState == 1) gTV.text = @"等 lua 调用";
                   else if (gState == 2) gTV.text = @"缺 loadstring";
                   else if (gState == 3) gTV.text = @"加载失败";
